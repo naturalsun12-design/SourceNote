@@ -1,0 +1,94 @@
+{
+  "id": "community-note",
+  "name": "问答社区 / 论坛转笔记",
+  "shortName": "社区问答",
+  "icon": "💬",
+  "accent": "violet",
+  "category": "内容提取",
+  "description": "粘贴知乎、微博、小红书、微信公众号等公开链接，提取正文与评论上下文，生成保留多方观点和来源引用的证据化学习笔记。",
+  "version": "3.0.0",
+  "status": "ready",
+  "tags": [
+    "知乎",
+    "微博",
+    "小红书",
+    "论坛",
+    "问答"
+  ],
+  "inputType": "url",
+  "inputSchema": {
+    "type": "object",
+    "required": [
+      "url"
+    ],
+    "properties": {
+      "url": {
+        "type": "string",
+        "title": "问答 / 帖子链接",
+        "placeholder": "粘贴知乎回答、微博、小红书或公众号等公开链接（https://...）",
+        "help": "仅处理公开内容或用户本人授权内容；平台抓取失败时可粘贴正文兜底",
+        "order": 1
+      },
+      "platform": {
+        "type": "select",
+        "title": "来源平台",
+        "options": [
+          "自动识别",
+          "知乎",
+          "微博",
+          "小红书",
+          "微信公众号",
+          "其他公开网页"
+        ],
+        "default": "自动识别",
+        "order": 2
+      },
+      "comments": {
+        "type": "boolean",
+        "title": "包含评论 / 多方观点",
+        "description": "在可用时保留高赞评论或不同观点，作为独立证据块",
+        "default": true,
+        "order": 3
+      },
+      "note": {
+        "type": "boolean",
+        "title": "生成学习型笔记",
+        "description": "DeepSeek 基于正文与评论证据生成笔记，不编造未出现的信息",
+        "default": true,
+        "order": 4
+      },
+      "longimage": {
+        "type": "boolean",
+        "title": "生成图文长图",
+        "description": "复用现有笔记长图模板渲染高清 PNG",
+        "default": true,
+        "order": 5
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "views": [
+      "markdown",
+      "image",
+      "score",
+      "subtitles",
+      "files"
+    ]
+  },
+  "steps": [
+    "识别平台与页面结构",
+    "抓取正文与评论",
+    "证据归档（正文 / 评论分块）",
+    "DeepSeek 生成学习笔记",
+    "内容验收评分",
+    "渲染长图并打包"
+  ],
+  "handler": "community-note",
+  "envRequirements": [
+    "requests",
+    "beautifulsoup4",
+    "llm",
+    "chrome"
+  ]
+}

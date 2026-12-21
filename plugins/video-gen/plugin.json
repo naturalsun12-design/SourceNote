@@ -1,0 +1,23 @@
+{
+  "id": "video-gen",
+  "name": "视频生成",
+  "shortName": "视频生成",
+  "icon": "🎞️",
+  "accent": "pink",
+  "category": "生成创作",
+  "description": "文生视频、图生视频与多镜头脚本，后续接入视频生成接口。",
+  "version": "0.1.0",
+  "status": "coming_soon",
+  "tags": ["视频", "分镜", "短片"],
+  "inputSchema": {
+    "type": "object",
+    "required": ["prompt"],
+    "properties": {
+      "prompt": { "type": "string", "title": "视频内容", "placeholder": "描述场景、运镜与氛围", "order": 1 },
+      "ratio": { "type": "select", "title": "画面比例", "default": "9:16", "options": ["9:16", "16:9", "1:1"], "order": 2 }
+    }
+  },
+  "steps": ["拆分镜头", "生成视频", "合成导出"],
+  "handler": "video_gen",
+  "envRequirements": []
+}

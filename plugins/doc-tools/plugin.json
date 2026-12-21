@@ -1,0 +1,22 @@
+{
+  "id": "doc-tools",
+  "name": "文档工具",
+  "shortName": "文档工具",
+  "icon": "📄",
+  "accent": "teal",
+  "category": "效率工具",
+  "description": "Word、PPT、表格与 PDF 的生成、摘要与格式转换，后续按需接入。",
+  "version": "0.1.0",
+  "status": "coming_soon",
+  "tags": ["Word", "PPT", "PDF"],
+  "inputSchema": {
+    "type": "object",
+    "required": ["task"],
+    "properties": {
+      "task": { "type": "textarea", "title": "文档需求", "placeholder": "例如：把这份材料整理成 8 页汇报 PPT", "order": 1 }
+    }
+  },
+  "steps": ["理解需求", "生成文档", "导出文件"],
+  "handler": "doc_tools",
+  "envRequirements": []
+}

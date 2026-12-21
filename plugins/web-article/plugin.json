@@ -1,0 +1,55 @@
+{
+  "id": "web-article",
+  "name": "网页 / 公众号文章转笔记",
+  "shortName": "网页文章",
+  "icon": "🌐",
+  "accent": "teal",
+  "category": "内容提取",
+  "description": "粘贴普通网页或微信公众号文章链接，自动提取标题、作者、正文段落与证据块，并生成学习笔记、评分、长图与产物包。",
+  "version": "1.0.0",
+  "status": "ready",
+  "tags": ["网页", "公众号", "文章", "学习笔记"],
+  "inputType": "url",
+  "inputSchema": {
+    "type": "object",
+    "required": ["url"],
+    "properties": {
+      "url": {
+        "type": "string",
+        "title": "文章链接",
+        "placeholder": "粘贴网页或微信公众号文章链接（https://...）",
+        "help": "仅支持公网可访问的 http/https 页面；不支持需要登录或纯动态渲染的页面",
+        "order": 1
+      },
+      "note": {
+        "type": "boolean",
+        "title": "生成学习型笔记",
+        "description": "使用 DeepSeek 基于证据块生成笔记；模型不可用时自动回退抽取式笔记",
+        "default": true,
+        "order": 2
+      },
+      "longimage": {
+        "type": "boolean",
+        "title": "生成图文长图",
+        "description": "复用 HTML 排版模板渲染高清 PNG 长图",
+        "default": true,
+        "order": 3
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "views": ["markdown", "image", "score", "subtitles", "files"]
+  },
+  "steps": [
+    "公网校验与正文抓取",
+    "段落清洗与证据分块",
+    "归档正文与证据索引",
+    "生成学习型笔记",
+    "内容验收评分",
+    "渲染图文长图",
+    "打包产物"
+  ],
+  "handler": "web-article",
+  "envRequirements": ["requests", "beautifulsoup4", "llm", "chrome"]
+}

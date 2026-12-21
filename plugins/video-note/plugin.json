@@ -1,0 +1,85 @@
+{
+  "id": "video-note",
+  "name": "视频 / 播客转学习笔记",
+  "shortName": "视频转笔记",
+  "icon": "📺",
+  "accent": "blue",
+  "category": "内容提取",
+  "description": "粘贴国内平台视频 / 播客链接，或上传本地音视频；字幕优先、无字幕自动转写，生成带时间戳证据的 DeepSeek 学习笔记、评分、长图与归档包。",
+  "version": "3.0.0",
+  "status": "ready",
+  "tags": [
+    "视频",
+    "播客",
+    "纪录片",
+    "语音转写",
+    "学习笔记"
+  ],
+  "inputType": "url",
+  "inputSchema": {
+    "type": "object",
+    "required": [
+      "url"
+    ],
+    "properties": {
+      "url": {
+        "type": "string",
+        "title": "视频 / 播客链接",
+        "placeholder": "粘贴抖音、快手、小红书、微博视频、西瓜、喜马拉雅、小宇宙等公开链接（https://...）",
+        "help": "只支持境内可达平台（B站请使用 B站视频 / 图文专用功能）；不连接海外平台；平台抓取失败时可上传本地音视频兜底",
+        "order": 1
+      },
+      "language": {
+        "type": "select",
+        "title": "输出语言",
+        "options": [
+          "中文",
+          "英文"
+        ],
+        "default": "中文",
+        "order": 2
+      },
+      "note": {
+        "type": "boolean",
+        "title": "生成学习型笔记",
+        "description": "只取转写与元数据，统一交给 DeepSeek 生成带时间戳证据的学习笔记",
+        "default": true,
+        "order": 3
+      },
+      "longimage": {
+        "type": "boolean",
+        "title": "生成图文长图",
+        "description": "复用现有笔记长图模板渲染高清 PNG",
+        "default": true,
+        "order": 4
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "views": [
+      "markdown",
+      "image",
+      "score",
+      "subtitles",
+      "files"
+    ]
+  },
+  "steps": [
+    "识别平台并预检",
+    "字幕优先提取 / 音频下载",
+    "faster-whisper 语音转写",
+    "证据归档（带时间戳）",
+    "DeepSeek 生成学习笔记",
+    "内容验收评分",
+    "渲染长图并打包"
+  ],
+  "handler": "video-note",
+  "envRequirements": [
+    "yt-dlp",
+    "ffmpeg",
+    "faster_whisper",
+    "llm",
+    "chrome"
+  ]
+}

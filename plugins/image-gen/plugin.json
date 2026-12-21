@@ -1,0 +1,23 @@
+{
+  "id": "image-gen",
+  "name": "图片生成 / 编辑",
+  "shortName": "图片生成",
+  "icon": "🎨",
+  "accent": "violet",
+  "category": "生成创作",
+  "description": "文生图、参考图编辑、风格迁移与超清放大，后续接入图像生成接口。",
+  "version": "0.1.0",
+  "status": "coming_soon",
+  "tags": ["图片", "设计", "海报"],
+  "inputSchema": {
+    "type": "object",
+    "required": ["prompt"],
+    "properties": {
+      "prompt": { "type": "string", "title": "画面描述", "placeholder": "描述你想要的图片内容和风格", "order": 1 },
+      "ratio": { "type": "select", "title": "画面比例", "default": "1:1", "options": ["1:1", "4:3", "3:4", "16:9", "9:16"], "order": 2 }
+    }
+  },
+  "steps": ["解析提示词", "生成图片", "保存产物"],
+  "handler": "image_gen",
+  "envRequirements": []
+}

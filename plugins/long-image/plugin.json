@@ -1,0 +1,23 @@
+{
+  "id": "long-image",
+  "name": "图文长图生成",
+  "shortName": "长图生成",
+  "icon": "📱",
+  "accent": "amber",
+  "category": "生成创作",
+  "description": "把 Markdown 或文章排版成高清竖版长图，支持多种模板与配色。",
+  "version": "0.1.0",
+  "status": "coming_soon",
+  "tags": ["长图", "小红书", "排版"],
+  "inputSchema": {
+    "type": "object",
+    "required": ["markdown"],
+    "properties": {
+      "markdown": { "type": "textarea", "title": "Markdown 内容", "placeholder": "粘贴要排版成图片的文章", "order": 1 },
+      "template": { "type": "select", "title": "模板", "default": "笔记卡片", "options": ["笔记卡片", "极简白", "报刊风"], "order": 2 }
+    }
+  },
+  "steps": ["解析内容", "渲染 HTML", "截图输出 PNG"],
+  "handler": "long_image",
+  "envRequirements": []
+}

@@ -1,0 +1,69 @@
+{
+  "id": "bilibili-extract",
+  "name": "B站视频 / 图文信息提取",
+  "shortName": "B站提取",
+  "icon": "🎬",
+  "accent": "blue",
+  "category": "内容提取",
+  "description": "粘贴 B站视频或图文链接，自动完成预检、字幕提取、归档与学习型笔记生成，并支持图文长图与产物下载。",
+  "version": "1.0.0",
+  "status": "ready",
+  "tags": ["B站", "字幕", "学习笔记", "长图"],
+  "inputSchema": {
+    "type": "object",
+    "required": ["url"],
+    "properties": {
+      "url": {
+        "type": "string",
+        "title": "视频链接 / BV 号",
+        "placeholder": "粘贴 B站视频链接、b23.tv 短链或 BV 号",
+        "help": "支持 bilibili.com/video/BV...、b23.tv 短链、/opus/ 图文与纯 BV 号",
+        "order": 1
+      },
+      "comments": {
+        "type": "boolean",
+        "title": "抓取评论区",
+        "description": "抓取主评论与子评论，并过滤无关内容",
+        "default": false,
+        "order": 2
+      },
+      "note": {
+        "type": "boolean",
+        "title": "生成学习型笔记",
+        "description": "按 note_budget 目标字数生成结构化笔记并验收评分",
+        "default": true,
+        "order": 3
+      },
+      "longimage": {
+        "type": "boolean",
+        "title": "生成图文长图",
+        "description": "复用 HTML 排版模板渲染高清 PNG 长图",
+        "default": false,
+        "order": 4
+      },
+      "subdir": {
+        "type": "string",
+        "title": "保存子目录名（可选）",
+        "placeholder": "留空自动按 BV号_短标题 生成",
+        "help": "仅允许中文、字母、数字、下划线与短横线，禁止路径穿越",
+        "order": 5
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "views": ["markdown", "image", "score", "subtitles", "files"]
+  },
+  "steps": [
+    "解析输入与元数据",
+    "获取网页 AI 字幕",
+    "字幕清洗与证据分块",
+    "归档原始材料",
+    "生成学习型笔记",
+    "内容验收评分",
+    "渲染图文长图",
+    "打包产物"
+  ],
+  "handler": "bili-note",
+  "envRequirements": ["core", "public_subtitle", "browser_ai_subtitle", "qwen3_asr", "faster_whisper", "keyframes"]
+}

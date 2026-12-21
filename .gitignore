@@ -1,0 +1,69 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.venv/
+venv/
+env/
+.python-version
+
+# Runtime data & generated local files
+data/
+server_app/data/
+outputs/
+logs/
+backups/
+runtime/
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+*.log
+
+# Secrets & local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+cookies*.txt
+cookie*.txt
+*token*.txt
+*secret*.json
+
+# Browser profiles / headless Chrome data
+browsers/
+chrome-profile/
+chromium-profile/
+.user-data/
+user-data/
+
+# Node / frontend tooling
+node_modules/
+.npm/
+.pnpm-store/
+
+# Test / cache / temporary files
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.tmp
+*.temp
+*.swp
+*.bak
+*.orig
+~$*
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini

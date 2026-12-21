@@ -1,0 +1,26 @@
+# Core web framework
+fastapi>=0.110
+uvicorn>=0.27
+python-multipart>=0.0.9
+
+# HTTP / parsing
+requests>=2.31
+beautifulsoup4>=4.12
+
+# Content sources & document parsing
+feedparser>=6.0
+yt-dlp>=2024.1.1
+pypdf>=4.0
+
+# Audio transcription
+faster-whisper>=1.1
+
+# Rendering / QR / auth helpers
+Pillow>=10.0
+qrcode[pil]>=7.4
+websocket-client>=1.7
+bcrypt>=4.1
+
+# System requirements (not installable via pip):
+# - ffmpeg (audio extraction / transcription)
+# - Google Chrome or Chromium with remote debugging CDP enabled (long-image rendering & Bilibili login state)

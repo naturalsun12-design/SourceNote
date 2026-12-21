@@ -1,0 +1,83 @@
+{
+  "id": "book-note",
+  "name": "书籍 / 电子书拆解",
+  "shortName": "书籍拆解",
+  "icon": "📚",
+  "accent": "amber",
+  "category": "内容提取",
+  "description": "上传本人有权限的 PDF / EPUB / TXT / Markdown 电子书，按章节解析并归档证据，生成概念、原话金句、反模式、批判性审视与行动清单。",
+  "version": "3.0.0",
+  "status": "ready",
+  "tags": [
+    "书籍",
+    "电子书",
+    "PDF",
+    "EPUB",
+    "拆书"
+  ],
+  "inputType": "file",
+  "inputSchema": {
+    "type": "object",
+    "required": [
+      "file"
+    ],
+    "properties": {
+      "file": {
+        "type": "file",
+        "title": "电子书文件",
+        "description": "支持 EPUB / PDF（文字版）/ TXT / Markdown，单本先限制 50MB、1000 页以内；只处理本人拥有或获授权的内容",
+        "order": 1
+      },
+      "mode": {
+        "type": "select",
+        "title": "拆解档位",
+        "options": [
+          "完整拆解",
+          "精简笔记"
+        ],
+        "default": "完整拆解",
+        "help": "完整拆解会按章节通读并生成更完整的读书笔记，Token 消耗也更高",
+        "order": 2
+      },
+      "note": {
+        "type": "boolean",
+        "title": "生成读书笔记",
+        "description": "借鉴拆书方法论，由 DeepSeek 按章节证据生成结构化读书笔记",
+        "default": true,
+        "order": 3
+      },
+      "longimage": {
+        "type": "boolean",
+        "title": "生成图文长图",
+        "description": "生成适合保存和复盘的读书笔记长图",
+        "default": true,
+        "order": 4
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "views": [
+      "markdown",
+      "image",
+      "score",
+      "subtitles",
+      "files"
+    ]
+  },
+  "steps": [
+    "校验电子书文件",
+    "解析目录与章节",
+    "章节切分与证据归档",
+    "DeepSeek 生成章节化读书笔记",
+    "内容验收评分",
+    "渲染长图并打包"
+  ],
+  "handler": "book-note",
+  "envRequirements": [
+    "pdf_parser",
+    "epub_parser",
+    "llm",
+    "chrome"
+  ]
+}

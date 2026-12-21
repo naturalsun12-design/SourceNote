@@ -1,0 +1,85 @@
+{
+  "id": "rss-news",
+  "name": "新闻资讯 / RSS 转笔记",
+  "shortName": "RSS 新闻",
+  "icon": "📰",
+  "accent": "teal",
+  "category": "内容提取",
+  "description": "输入 RSS / Atom 订阅源或单篇新闻链接，选择文章并提取正文，生成带来源、发布时间和原文链接引用的资讯学习笔记。",
+  "version": "3.0.0",
+  "status": "ready",
+  "tags": [
+    "新闻",
+    "RSS",
+    "资讯",
+    "播客订阅"
+  ],
+  "inputType": "url",
+  "inputSchema": {
+    "type": "object",
+    "required": [
+      "url"
+    ],
+    "properties": {
+      "url": {
+        "type": "string",
+        "title": "RSS 订阅源 / 新闻链接",
+        "placeholder": "粘贴 RSS / Atom 订阅地址或单篇新闻链接（https://...）",
+        "help": "只抓取公网可访问的 RSS 与文章；不连接海外内容源",
+        "order": 1
+      },
+      "limit": {
+        "type": "select",
+        "title": "每次处理条数",
+        "options": [
+          "1 篇",
+          "3 篇",
+          "5 篇"
+        ],
+        "default": "3 篇",
+        "help": "一次选择最近的若干条文章汇总成资讯笔记",
+        "order": 2
+      },
+      "note": {
+        "type": "boolean",
+        "title": "生成资讯笔记",
+        "description": "基于所选文章证据生成摘要、要点和来源引用",
+        "default": true,
+        "order": 3
+      },
+      "longimage": {
+        "type": "boolean",
+        "title": "生成图文长图",
+        "description": "生成适合浏览和收藏的资讯长图",
+        "default": true,
+        "order": 4
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "views": [
+      "markdown",
+      "image",
+      "score",
+      "subtitles",
+      "files"
+    ]
+  },
+  "steps": [
+    "解析 RSS / 抓取新闻正文",
+    "选择文章条目",
+    "正文清洗与证据归档",
+    "DeepSeek 生成资讯笔记",
+    "内容验收评分",
+    "渲染长图并打包"
+  ],
+  "handler": "rss-news",
+  "envRequirements": [
+    "feedparser",
+    "requests",
+    "beautifulsoup4",
+    "llm",
+    "chrome"
+  ]
+}

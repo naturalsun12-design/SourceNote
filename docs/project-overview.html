@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1920, initial-scale=1">
+<title>AI 能力工作台 · 项目简介</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; }
+  body {
+    font-family: "Noto Sans CJK SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    color: #12233f;
+    background:
+      radial-gradient(900px 520px at 86% -8%, rgba(59,130,246,.20), transparent 65%),
+      radial-gradient(720px 520px at -6% 104%, rgba(6,182,212,.15), transparent 65%),
+      linear-gradient(135deg, #f7faff 0%, #edf5ff 52%, #f4f9ff 100%);
+    position: relative;
+  }
+  body::before {
+    content: ""; position: absolute; inset: 0;
+    background-image: linear-gradient(rgba(37,99,235,.055) 1px, transparent 1px), linear-gradient(90deg, rgba(37,99,235,.055) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: linear-gradient(to bottom, rgba(0,0,0,.8), rgba(0,0,0,.2));
+  }
+  .canvas { position: relative; width: 1920px; height: 1080px; padding: 46px 64px 34px; display: flex; flex-direction: column; }
+
+  /* Header */
+  .header { display: flex; align-items: flex-start; justify-content: space-between; height: 178px; flex-shrink: 0; }
+  .brand-row { display: flex; align-items: center; gap: 18px; margin-bottom: 14px; }
+  .logo {
+    width: 58px; height: 58px; border-radius: 17px;
+    background: linear-gradient(145deg, #2563eb 0%, #0ea5e9 100%);
+    box-shadow: 0 10px 24px rgba(37,99,235,.28), inset 0 1px 0 rgba(255,255,255,.35);
+    display: flex; align-items: center; justify-content: center; color: #fff; font-size: 30px; font-weight: 800;
+  }
+  .brand-name { font-size: 31px; font-weight: 800; letter-spacing: .5px; line-height: 1.15; }
+  .brand-sub { font-size: 13px; color: #6780a2; letter-spacing: 3.2px; font-weight: 700; margin-top: 4px; }
+  .badges { display: flex; gap: 12px; padding-top: 8px; }
+  .badge { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px; font-size: 16px; font-weight: 700; color: #1e4fc2; background: rgba(255,255,255,.78); border: 1px solid rgba(37,99,235,.18); box-shadow: 0 6px 18px rgba(37,99,235,.07); }
+  .badge.green { color: #087f5b; border-color: rgba(16,185,129,.22); }
+  .badge .dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 0 4px rgba(16,185,129,.14); }
+  h1 { font-size: 48px; line-height: 1.14; font-weight: 900; letter-spacing: -.4px; margin-top: 2px; }
+  h1 .accent { color: #2563eb; }
+  .hero-sub { font-size: 20px; color: #4a6283; margin-top: 12px; font-weight: 500; }
+  .hero-sub b { color: #16345f; font-weight: 700; }
+
+  /* Main */
+  .main { display: flex; gap: 30px; height: 642px; margin-top: 18px; }
+  .col-left { width: 584px; display: flex; flex-direction: column; gap: 22px; }
+  .col-right { flex: 1; display: flex; flex-direction: column; gap: 22px; }
+  .card { background: rgba(255,255,255,.88); border: 1px solid rgba(173,199,238,.55); border-radius: 26px; padding: 24px 26px; box-shadow: 0 16px 42px rgba(33,79,147,.09); }
+  .card-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  .ic-box { width: 38px; height: 38px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0; }
+  .ic-blue { background: #e7f0ff; color: #1d4ed8; }
+  .ic-cyan { background: #e2f8fb; color: #0e7490; }
+  .ic-amber { background: #fff3dd; color: #b45b08; }
+  .ic-green { background: #e5f8ef; color: #047857; }
+  .card-title { font-size: 25px; font-weight: 800; letter-spacing: .2px; }
+  .card-note { margin-left: auto; font-size: 13.5px; color: #667d9d; background: #f1f6fd; padding: 6px 11px; border-radius: 999px; white-space: nowrap; }
+
+  /* Audience */
+  .audience { height: 238px; }
+  .audience-list { display: flex; flex-wrap: wrap; gap: 11px; }
+  .aud-pill { padding: 11px 15px; border-radius: 13px; background: #f2f7ff; border: 1px solid #d8e6fb; color: #17345f; font-size: 17px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; }
+  .aud-pill span { color: #2563eb; font-size: 16px; }
+
+  /* Problems */
+  .problems { flex: 1; }
+  .prob-list { display: flex; flex-direction: column; gap: 14px; }
+  .prob-item { display: flex; gap: 13px; align-items: flex-start; }
+  .prob-num { width: 27px; height: 27px; border-radius: 9px; background: linear-gradient(145deg, #fff0dd, #ffe4c4); color: #b45309; font-size: 14px; font-weight: 800; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 1px; }
+  .prob-text { font-size: 16px; line-height: 1.45; color: #476080; }
+  .prob-text b { color: #13294b; font-weight: 800; margin-right: 5px; }
+
+  /* Sources */
+  .sources { height: 318px; }
+  .source-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px; }
+  .source-item { background: #f7faff; border: 1px solid #dce9fb; border-radius: 14px; padding: 11px 13px; min-height: 74px; }
+  .source-name { font-size: 16.5px; font-weight: 800; color: #14325d; display: flex; align-items: center; gap: 6px; margin-bottom: 4px; white-space: nowrap; }
+  .source-desc { font-size: 13px; color: #6a7f9d; line-height: 1.35; }
+  .source-more { background: rgba(37,99,235,.045); border: 1px dashed #9bbcf0; color: #3564b5; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 13.5px; font-weight: 700; line-height: 1.45; }
+
+  /* Abilities */
+  .abilities { flex: 1; }
+  .ability-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .ability-item { background: linear-gradient(135deg, #f8fbff 0%, #eff6ff 100%); border: 1px solid #d8e7fb; border-radius: 15px; padding: 12px 15px; display: flex; gap: 11px; align-items: flex-start; }
+  .ability-icon { width: 34px; height: 34px; border-radius: 10px; background: #2563eb; color: white; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 800; flex-shrink: 0; }
+  .ability-title { font-size: 17px; font-weight: 800; color: #14325d; margin-bottom: 2px; }
+  .ability-desc { font-size: 13.5px; color: #587092; line-height: 1.36; }
+
+  /* Workflow */
+  .workflow { height: 148px; margin-top: 18px; padding: 18px 24px; flex-shrink: 0; }
+  .flow-wrap { display: flex; align-items: center; gap: 10px; margin-top: 13px; }
+  .flow-title { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 800; color: #16345f; }
+  .flow-title .tag { font-size: 12.5px; color: #2563eb; background: #e9f1ff; border-radius: 999px; padding: 4px 10px; font-weight: 700; }
+  .flow-steps { display: flex; align-items: center; flex: 1; gap: 8px; }
+  .flow-step { flex: 1; background: #f4f8ff; border: 1px solid #d9e8fc; border-radius: 14px; padding: 11px 10px 12px; text-align: center; position: relative; min-width: 0; }
+  .flow-step .no { display: inline-flex; width: 23px; height: 23px; border-radius: 50%; background: #2563eb; color: #fff; font-size: 12px; font-weight: 800; align-items: center; justify-content: center; margin-bottom: 5px; }
+  .flow-step .label { font-size: 16.5px; font-weight: 800; color: #15345f; white-space: nowrap; }
+  .flow-step .hint { font-size: 12.5px; color: #6c81a0; margin-top: 2px; white-space: nowrap; }
+  .arrow { color: #7aa3e8; font-size: 22px; font-weight: 900; flex-shrink: 0; }
+
+  /* Footer */
+  .footer { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; padding: 0 6px; color: #6c82a1; font-size: 15px; font-weight: 600; }
+  .footer b { color: #1e4b8f; }
+  .footer .right { display: flex; align-items: center; gap: 18px; }
+  .footer .pill { background: rgba(255,255,255,.72); border: 1px solid #d7e4f6; padding: 6px 13px; border-radius: 999px; color: #3e5f8f; }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <div class="header">
+    <div>
+      <div class="brand-row">
+        <div class="logo">✦</div>
+        <div>
+          <div class="brand-name">AI 能力工作台</div>
+          <div class="brand-sub">AI WORKBENCH · PLUGIN HUB</div>
+        </div>
+      </div>
+      <h1>把<span class="accent">多源内容</span>，变成<span class="accent">可追溯、可验收</span>的 AI 学习笔记</h1>
+      <div class="hero-sub">面向个人与团队的一站式内容学习工作台：<b>输入 → 转写 / 提取 → 证据归档 → DeepSeek 笔记 → 验收评分 → 长图 / ZIP</b></div>
+    </div>
+    <div class="badges">
+      <div class="badge green"><span class="dot"></span>v3.1.1 · 已上线</div>
+      <div class="badge">本地部署 · 多用户隔离</div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="col-left">
+      <div class="card audience">
+        <div class="card-head">
+          <div class="ic-box ic-blue">◎</div>
+          <div class="card-title">目标人群</div>
+          <div class="card-note">个人与团队都适用</div>
+        </div>
+        <div class="audience-list">
+          <div class="aud-pill"><span>◆</span>学生与自学者</div>
+          <div class="aud-pill"><span>◆</span>教师 / 培训者</div>
+          <div class="aud-pill"><span>◆</span>知识工作者</div>
+          <div class="aud-pill"><span>◆</span>内容研究与运营</div>
+          <div class="aud-pill"><span>◆</span>小团队知识沉淀</div>
+        </div>
+      </div>
+
+      <div class="card problems">
+        <div class="card-head">
+          <div class="ic-box ic-amber">!</div>
+          <div class="card-title">解决什么问题</div>
+        </div>
+        <div class="prob-list">
+          <div class="prob-item"><div class="prob-num">01</div><div class="prob-text"><b>来源分散：</b>文章、视频、播客、电子书各自为政，收藏多、消化少</div></div>
+          <div class="prob-item"><div class="prob-num">02</div><div class="prob-text"><b>长内容耗时：</b>长音视频与书籍难快速抓住重点，也难回查原话</div></div>
+          <div class="prob-item"><div class="prob-num">03</div><div class="prob-text"><b>总结缺证据：</b>普通 AI 总结观点不可追溯，核实成本高</div></div>
+          <div class="prob-item"><div class="prob-num">04</div><div class="prob-text"><b>成果难验收：</b>缺少统一评分与可下载产物，学习成果难沉淀</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-right">
+      <div class="card sources">
+        <div class="card-head">
+          <div class="ic-box ic-cyan">⌁</div>
+          <div class="card-title">支持哪些平台 / 来源</div>
+          <div class="card-note">仅支持境内可达来源 · 海外平台暂不支持</div>
+        </div>
+        <div class="source-grid">
+          <div class="source-item"><div class="source-name">▶ B 站</div><div class="source-desc">视频 / 图文 · 预检、字幕、关键帧与笔记</div></div>
+          <div class="source-item"><div class="source-name">▤ 网页 / 公众号</div><div class="source-desc">公网文章与微信公众号正文抓取清洗</div></div>
+          <div class="source-item"><div class="source-name">♫ 录音文件</div><div class="source-desc">mp3 / m4a / wav · 带时间戳转写</div></div>
+          <div class="source-item"><div class="source-name">▷ 视频 / 播客</div><div class="source-desc">境内链接或本地音视频 · 字幕优先 / 转写</div></div>
+          <div class="source-item"><div class="source-name">▣ 书籍 / 电子书</div><div class="source-desc">PDF（文字版）· EPUB · TXT · Markdown</div></div>
+          <div class="source-item"><div class="source-name">◉ RSS / 新闻</div><div class="source-desc">RSS / Atom 订阅源与单篇公开文章汇总</div></div>
+          <div class="source-item"><div class="source-name">◈ 社区论坛</div><div class="source-desc">知乎 / 微博 / 小红书 / 公众号 · 正文 + 评论</div></div>
+          <div class="source-item source-more">更多境内来源<br>持续适配中</div>
+        </div>
+      </div>
+
+      <div class="card abilities">
+        <div class="card-head">
+          <div class="ic-box ic-green">✓</div>
+          <div class="card-title">可以做什么</div>
+          <div class="card-note">统一进入同一套证据与笔记内核</div>
+        </div>
+        <div class="ability-grid">
+          <div class="ability-item"><div class="ability-icon">1</div><div><div class="ability-title">转写与提取</div><div class="ability-desc">字幕 / 语音转写、正文清洗、书籍章节解析与证据块定位</div></div></div>
+          <div class="ability-item"><div class="ability-icon">2</div><div><div class="ability-title">证据化学习笔记</div><div class="ability-desc">DeepSeek 生成概览、核心观点、批判性审视、金句与行动清单</div></div></div>
+          <div class="ability-item"><div class="ability-icon">3</div><div><div class="ability-title">验收评分与产物</div><div class="ability-desc">字数 / 压缩比 / 证据覆盖评分，导出 Markdown、长图 PNG、ZIP</div></div></div>
+          <div class="ability-item"><div class="ability-icon">4</div><div><div class="ability-title">多用户与运营</div><div class="ability-desc">账号隔离、任务中心、管理后台、共享 Cookie 扫码登录与兜底</div></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card workflow">
+    <div class="flow-title">一条完整工作流 <span class="tag">证据可回查 · 失败自动回退抽取式笔记</span></div>
+    <div class="flow-wrap">
+      <div class="flow-steps">
+        <div class="flow-step"><div class="no">1</div><div class="label">多源输入</div><div class="hint">链接 / 文件 / 正文</div></div>
+        <div class="arrow">›</div>
+        <div class="flow-step"><div class="no">2</div><div class="label">转写 / 抓取 / 解析</div><div class="hint">字幕 · 语音 · 正文 · 章节</div></div>
+        <div class="arrow">›</div>
+        <div class="flow-step"><div class="no">3</div><div class="label">证据归档</div><div class="hint">来源、定位、证据编号</div></div>
+        <div class="arrow">›</div>
+        <div class="flow-step"><div class="no">4</div><div class="label">DeepSeek 笔记</div><div class="hint">观点带 [1] 证据编号</div></div>
+        <div class="arrow">›</div>
+        <div class="flow-step"><div class="no">5</div><div class="label">验收评分</div><div class="hint">字数 · 压缩比 · 覆盖率</div></div>
+        <div class="arrow">›</div>
+        <div class="flow-step"><div class="no">6</div><div class="label">长图 / ZIP</div><div class="hint">Markdown · PNG 归档</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div><b>AI 能力工作台 · AI Workbench</b> · v3.1.1 · 插件化多用户内容学习工作台</div>
+    <div class="right"><span class="pill">12 个插件接口 · 7 类真实来源</span><span class="pill">演示地址 · 联系作者获取</span></div>
+  </div>
+</div>
+</body>
+</html>

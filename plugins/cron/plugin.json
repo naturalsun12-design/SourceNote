@@ -1,0 +1,23 @@
+{
+  "id": "cron",
+  "name": "定时任务",
+  "shortName": "定时任务",
+  "icon": "⏰",
+  "accent": "green",
+  "category": "效率工具",
+  "description": "定时抓取、周期汇总与自动提醒，后续接入调度服务。",
+  "version": "0.1.0",
+  "status": "coming_soon",
+  "tags": ["定时", "提醒", "自动化"],
+  "inputSchema": {
+    "type": "object",
+    "required": ["schedule", "task"],
+    "properties": {
+      "schedule": { "type": "text", "title": "执行频率", "placeholder": "例如：每天 08:30", "order": 1 },
+      "task": { "type": "textarea", "title": "执行内容", "placeholder": "描述到点要执行的任务", "order": 2 }
+    }
+  },
+  "steps": ["解析规则", "创建计划", "等待触发"],
+  "handler": "cron",
+  "envRequirements": []
+}

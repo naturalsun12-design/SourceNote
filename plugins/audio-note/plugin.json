@@ -1,0 +1,63 @@
+{
+  "id": "audio-note",
+  "name": "录音文件转学习笔记",
+  "shortName": "录音转笔记",
+  "icon": "🎙️",
+  "accent": "violet",
+  "category": "内容提取",
+  "description": "上传 mp3 / m4a / wav 等录音文件，自动转写带时间戳的全文，并生成证据化学习笔记、验收评分、图文长图与可下载归档包。",
+  "version": "1.0.0",
+  "status": "ready",
+  "tags": ["录音", "语音转写", "学习笔记", "长图"],
+  "inputType": "file",
+  "inputSchema": {
+    "type": "object",
+    "required": ["file"],
+    "properties": {
+      "file": {
+        "type": "file",
+        "title": "录音文件",
+        "description": "支持 mp3 / m4a / wav / aac / flac / ogg / opus / webm 等音频，单文件不超过 200MB、时长不超过 3 小时",
+        "order": 1
+      },
+      "language": {
+        "type": "select",
+        "title": "识别语言",
+        "options": ["中文", "自动"],
+        "default": "中文",
+        "help": "默认按普通话识别；外语或方言混合录音可选择自动检测",
+        "order": 2
+      },
+      "note": {
+        "type": "boolean",
+        "title": "生成学习型笔记",
+        "description": "使用 DeepSeek 基于证据块生成笔记；模型不可用时自动回退抽取式笔记",
+        "default": true,
+        "order": 3
+      },
+      "longimage": {
+        "type": "boolean",
+        "title": "生成图文长图",
+        "description": "复用 HTML 排版模板渲染高清 PNG 长图",
+        "default": true,
+        "order": 4
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "views": ["markdown", "image", "score", "subtitles", "files"]
+  },
+  "steps": [
+    "校验录音文件",
+    "ffmpeg 提取音频",
+    "faster-whisper 语音转写",
+    "归档转写与证据索引",
+    "生成学习型笔记",
+    "内容验收评分",
+    "渲染图文长图",
+    "打包产物"
+  ],
+  "handler": "audio-note",
+  "envRequirements": ["ffmpeg", "faster_whisper", "llm", "chrome"]
+}
