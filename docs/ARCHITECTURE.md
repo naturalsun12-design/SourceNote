@@ -1,0 +1,187 @@
+# SourceNote 架构与 API 说明
+
+本文档保留了从 README 中下沉的架构、功能细节、插件规范、API 概览与已知限制。快速开始请先看仓库根目录的 [README](../README.md)。
+
+## 1. 核心流程
+
+```text
+用户输入（链接 / 文件 / 正文）
+        │
+        ▼
+  预检 / 上传校验（当前用户权限、配额、大小、时长）
+        │
+        ▼
+  后台串行任务（按用户隔离 + 全局串行）
+        │
+        ├─ 字幕 / 语音转写 / 正文抓取 / 章节解析
+        ├─ 证据归档（来源、定位信息、证据块编号）
+        ├─ DeepSeek 证据化学习笔记（失败回退抽取式）
+        ├─ 验收评分（字数、压缩比、证据覆盖等）
+        ├─ 无头 Chrome 渲染图文长图 PNG
+        └─ 打包 Markdown / 原文 / 证据索引 / 评分 / ZIP
+        │
+        ▼
+  任务中心：查看结果、下载产物、重跑、删除
+```
+
+每一份笔记中的观点都要求带 `[1]` 这类证据编号，可在结果页的「原文 / 转写稿」标签页回查。
+
+## 2. 技术栈与模块
+
+- **后端**：FastAPI + Uvicorn + SQLite
+- **前端**：单文件 HTML + 内联 CSS / JavaScript，模板由 `server_template.html` 维护
+- **内容处理**：yt-dlp、faster-whisper、feedparser、pypdf、BeautifulSoup、Pillow、qrcode、websocket-client、bcrypt
+- **渲染 / 自动化**：Google Chrome / Chromium CDP（无头长图渲染与社区扫码登录）
+- **AI 笔记**：OpenAI 兼容 Chat Completions 接口，默认 DeepSeek `deepseek-chat`
+
+### 后端模块
+
+| 模块 | 作用 |
+|---|---|
+| `server_app/main.py` | 路由、任务调度、登录 / 管理接口、任务结果与产物 |
+| `server_app/auth_db.py` | SQLite 用户、会话、配额、设置与任务索引 |
+| `server_app/content_service.py` | 录音 / 网页文章抓取、转写、证据与产物 |
+| `server_app/rss_service.py` | RSS / Atom 解析、单篇回退抓取、RSS 证据归档 |
+| `server_app/video_service.py` | yt-dlp 元数据 / 字幕探测、音频抽取、视频证据归档 |
+| `server_app/book_service.py` | EPUB / PDF / TXT / MD 解析、章节切分、书籍证据归档 |
+| `server_app/community_service.py` | 社区平台识别、共享 Cookie、正文 / 评论抓取与粘贴兜底 |
+| `server_app/community_qr_service.py` | 知乎 / 微博 / 小红书共享 Cookie 扫码登录与状态轮询 |
+| `server_app/url_utils.py` | 从平台分享文案中提取干净 http(s) 链接（前后端一致规则） |
+| `server_app/llm_service.py` | OpenAI 兼容模型笔记生成与连接测试 |
+| `server_app/auto_note.py` | 抽取式笔记回退与证据组织 |
+| `server_app/bili_service.py` | B站预检、登录态、提取封装、环境自检 |
+| `server_app/render_long_image.py` | 无头 Chrome 渲染图文长图 |
+| `server_app/manage_users.py` | 命令行管理脚本 |
+
+### 用户体系与数据隔离
+
+- 用户名 + 密码登录，密码使用哈希存储；Cookie 会话由后端校验。
+- 注册默认邀请制；管理员可生成、停用邀请码或切换为开放注册。
+- 每个用户拥有独立配额（默认 2GB）与最多任务记录数（默认 20 条）。
+- 用户只能访问自己的任务、下载自己任务的产物；未登录访问受保护接口返回 `401`。
+- 管理员可查看用户列表、任务统计、磁盘占用，停用 / 恢复账号、重置密码、调整配额。
+- 原始录音、视频源文件等中间文件在任务结束后自动清理，仅保留转写文本与学习成果。
+- 首次部署可使用 `python3 server_app/manage_users.py create-admin <用户名> <密码>` 创建管理员账号；部署后请第一时间修改管理员密码。
+- 运行时数据库（`data/workbench.db`）、日志、备份与缓存均已通过 `.gitignore` 排除，不会随仓库提交。
+
+## 3. 支持来源与边界
+
+### 多源解析组件
+
+- `feedparser`：RSS / Atom 解析（未安装时使用标准库兜底）
+- `yt-dlp`：境内视频 / 播客链接元数据与字幕探测、音频下载
+- `pypdf`：文字版 PDF 解析
+
+### 社区共享 Cookie
+
+入口：管理员登录 → 右上角「管理后台」→「系统与配额」→「社区共享 Cookie」。
+
+- 支持知乎 / 微博 / 小红书扫码登录：点击对应平台「扫码登录」，用手机 App 扫描二维码并确认；二维码约 3 分钟有效，可刷新或取消。
+- 保留手动粘贴 Cookie 作为兜底；扫码失败、验证码 / 短信验证或页面改版时不会覆盖原有可用 Cookie。
+- 微信公众号不提供扫码，公开文章抓取通常无需 Cookie。
+- 可按 `default / zhihu / weibo / xiaohongshu / wechat` 分别配置，区间显示掩码、更新时间和配置方式（扫码 / 手动）。
+- 所有普通用户共用管理员配置的这份 Cookie；前端和接口只返回掩码状态（如 `••••1234`），扫码接口仅管理员可调用。
+- Cookie 保存在后端 SQLite `settings` 表（`community_shared_cookie`），不写入日志或前端。
+- 共享 Cookie 仅用于读取该账号可见的公开 / 已登录页面；抓取失败或遇登录墙时，界面提示改用「粘贴正文」兜底。
+- 提示：共享的是个人账号登录态，建议使用专用低风险小号；不破解 DRM、不绕过付费墙，不保证第三方平台页面结构长期不变。
+
+### 视频 / 播客与书籍
+
+- 视频 / 播客：支持境内可直接访问的页面与本地音视频上传（单文件 ≤300MB，时长 ≤3 小时）；字幕优先（多语言 VTT / SRT），无字幕时下载音频并使用 faster-whisper 转写；B站链接由专用 `bilibili-extract` 插件处理。
+- 书籍 / 电子书：支持 EPUB、文字版 PDF（>1000 页会拒绝）、TXT、Markdown；单文件 ≤50MB；无文字层的扫描版 PDF 不支持 OCR；提供「完整拆解 / 精简笔记」档位并控制字数预算；仅处理用户有权上传的个人文档。
+
+### AI 笔记模型配置
+
+入口：登录管理员账号 → 右上角「管理后台」→「配置模型」。
+
+- 接口类型：OpenAI 兼容 Chat Completions 接口
+- 默认 Base URL：`https://api.deepseek.com`
+- 默认模型：`deepseek-chat`
+- API Key 仅保存在后端数据库，管理接口返回掩码，不会回传明文到前端
+- 支持「测试连接」；未配置或调用失败时自动回退到抽取式笔记，不影响任务完成
+
+### 暂未实现（预留）
+
+- 定时任务、文档工具、图片生成 / 编辑、图文长图生成（独立插件）、视频生成
+- 扫描版 PDF 的 OCR 识别（无文字层的 PDF 会明确提示）
+- 互联网搜索、百科等来源
+- 海外平台来源
+
+## 4. 插件机制
+
+### 内置插件
+
+| ID | 名称 | 分类 | 状态 | 说明 |
+|---|---|---|---|---|
+| `bilibili-extract` | B站视频 / 图文信息提取 | 内容提取 | ready | 预检 + 关键帧选择 + 字幕 / 图文 / 笔记 / 长图 |
+| `audio-note` | 录音文件转学习笔记 | 内容提取 | ready | 上传录音 → 转写 → 笔记 → 长图 |
+| `web-article` | 网页 / 公众号文章转笔记 | 内容提取 | ready | 网页 / 公众号正文提取 → 笔记 → 长图 |
+| `video-note` | 视频 / 播客转学习笔记 | 内容提取 | ready | 境内平台链接 / 本地上传，字幕优先 / faster-whisper、时间戳证据 |
+| `book-note` | 书籍 / 电子书拆解 | 内容提取 | ready | EPUB / PDF / TXT / MD，章节化拆书 |
+| `rss-news` | 新闻资讯 / RSS 转笔记 | 内容提取 | ready | RSS / 新闻多篇汇总 |
+| `community-note` | 问答社区 / 论坛转笔记 | 内容提取 | ready | 知乎 / 微博 / 小红书 / 公众号正文 + 评论，支持共享 Cookie 与粘贴兜底 |
+| `cron` | 定时任务 | 效率工具 | coming_soon | 预留 |
+| `doc-tools` | 文档工具 | 效率工具 | coming_soon | 预留 |
+| `image-gen` | 图片生成 / 编辑 | 生成创作 | coming_soon | 预留 |
+| `long-image` | 图文长图生成 | 生成创作 | coming_soon | 预留 |
+| `video-gen` | 视频生成 | 生成创作 | coming_soon | 预留 |
+
+### 插件 Manifest 字段
+
+- 必填：`id`、`name`、`icon`、`category`、`description`、`version`、`status`（`ready` / `coming_soon` / `beta`）
+- `preview: true`：仅用于静态预览构建；服务端构建中四类新来源为真实 `ready` 状态
+- `inputSchema`：表单字段（`string` / `textarea` / `boolean` / `select` 等）
+- `steps`：任务时间线步骤
+- `handler`：后端执行器名称
+- `tags` / `envRequirements`：搜索标签与环境依赖说明
+
+新增插件：在 `plugins/<id>/plugin.json` 添加 Manifest → 重新生成前端构建产物 → 将新 Manifest 同步到运行时目录的 `static/plugins/<id>/`。
+
+## 5. 后端 API 概览
+
+| 分类 | 方法与路径 | 说明 |
+|---|---|---|
+| 健康检查 | `GET /api/health` | 返回服务名与版本号（当前 v3.1.1） |
+| 认证 | `GET /api/auth/status` | 是否已初始化、是否开放注册、是否需邀请码 |
+| 认证 | `POST /api/auth/register` / `POST /api/auth/login` / `POST /api/auth/logout` | 注册 / 登录 / 退出 |
+| 认证 | `GET /api/auth/me` / `POST /api/auth/change-password` | 当前用户信息 / 修改密码 |
+| 引导 | `GET /api/bootstrap` | 当前用户、插件、环境自检、任务列表、种子数据 |
+| 插件 | `GET /api/plugins` | 读取运行时 `static/plugins/*/plugin.json` |
+| 环境 | `GET /api/env` | 实时环境自检 |
+| 任务 | `GET /api/tasks` / `GET /api/tasks/{id}` / `DELETE /api/tasks/{id}` | 任务列表 / 详情 / 删除 |
+| 任务 | `POST /api/tasks/{id}/cancel` | 取消排队中或执行中的任务 |
+| B站 | `POST /api/bili/preflight` / `POST /api/bili/tasks` | 预检 / 提交提取任务 |
+| B站登录 | `POST /api/bili/login/qr` / `GET /api/bili/login/status` | 无头浏览器扫码登录 |
+| 录音 | `POST /api/audio/tasks` | 上传录音并提交转写任务 |
+| 网页文章 | `POST /api/web/preflight` / `POST /api/web/tasks` | 抓取预检 / 生成笔记 |
+| 视频 / 播客 | `POST /api/video/preflight` / `POST /api/video/tasks` / `POST /api/video/upload` | 链接预检 / 提交链接任务 / 上传本地音视频 |
+| 书籍 | `POST /api/book/tasks` | 上传电子书并提交拆解任务 |
+| RSS / 资讯 | `POST /api/rss/preflight` / `POST /api/rss/tasks` | 订阅源预检 / 提交 1–5 篇汇总任务 |
+| 社区 | `POST /api/community/preflight` / `POST /api/community/tasks` | 页面预检 / 提交抓取或粘贴正文任务 |
+| 产物 | `GET /api/tasks/{id}/longimage.png` / `GET /api/tasks/{id}/files/{name}` | 下载长图 / 下载归档文件（ZIP 等） |
+| 管理 | `/api/admin/users`、`/api/admin/invites`、`/api/admin/settings`、`/api/admin/tasks` | 用户、邀请码、设置、任务统计 |
+| 管理 | `GET/PUT /api/admin/llm`、`POST /api/admin/llm/test` | 模型配置读取 / 保存 / 连接测试 |
+| 管理 | `GET/PUT /api/admin/community-cookie` | 社区共享 Cookie 状态读取 / 手动配置或清除（仅管理员） |
+| 管理 | `POST /api/admin/community-cookie/qr/start` | 发起社区平台扫码登录，返回二维码图片与 token（仅管理员） |
+| 管理 | `GET /api/admin/community-cookie/qr/status?token=...` | 轮询扫码状态，成功时自动保存共享 Cookie（仅管理员） |
+| 管理 | `POST /api/admin/community-cookie/qr/cancel` | 取消扫码并释放浏览器登录标签页（仅管理员） |
+
+## 6. 已知限制
+
+- 语音转写与视频音频处理使用 CPU，长音视频耗时较长，全局任务串行执行。
+- B站「网页 AI 字幕」依赖浏览器登录态，未登录时环境自检会显示 `warn`；需要时在设置页扫码登录。
+- yt-dlp 对部分平台可能触发风控 / 412，失败时请改用本地上传或对应专用插件。
+- 社区扫码登录依赖平台官方登录页，若平台弹出验证码 / 短信验证、限制无头浏览器或改版，可能无法自动显示二维码或确认登录态；此时请改用手动粘贴 Cookie。二维码登录状态为内存会话，服务重启后会失效，需要重新获取。
+- 社区平台页面结构与反爬策略可能变化；共享 Cookie 也可能失效，需要管理员更新；失败时请使用「粘贴正文」兜底。
+- 扫描版 PDF 无文字层时不支持 OCR；超过 1000 页的 PDF 会被拒绝。
+- 网页文章抓取只支持公网可访问的正文页面，不支持需要登录、强动态渲染或非文章页面。
+- 当前仅支持境内可达来源，不连接海外平台。
+
+## 7. 参考项目与许可证
+
+- [AI-Video-Transcriber](https://github.com/wendy7756/AI-Video-Transcriber)（Apache-2.0）：视频字幕 / 转写流程思路参考。
+- [VideoNote-MCP](https://github.com/HuangYincan/VideoNote-MCP)（MIT）：产品流程与交互思路参考。
+- [book-distiller](https://github.com/Heybinshao/book-distiller)（CC BY-NC 4.0）：仅借鉴拆书结构与模板思路，非商用限制归原作者所有。
+- [Tapestry](https://github.com/NatsuFox/Tapestry)（MIT）：社区内容采集思路参考，社区服务为自建实现。
+
+以上项目名称、代码与文档版权归各自作者所有；本项目与上述项目不存在官方关联或背书关系。
