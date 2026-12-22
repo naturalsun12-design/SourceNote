@@ -9,9 +9,7 @@
 
 SourceNote 面向学生、备考者和希望节省阅读时间的自学者：输入一个视频链接、一篇长文或一份录音，得到**带证据编号的结构化学习笔记**。每条核心结论都能点回原句或时间戳，先看结论，再决定要不要回看原内容。
 
-**静态互动演示**：<https://naturalsun12-design.github.io/SourceNote/>（GitHub Pages，无需登录，包含真实数据形态与证据点查演示，不调用后端。）
-
-**真实在线实例**：<http://101.34.82.94/>（公开演示实例，当前为邀请制；在 [Issues](https://github.com/naturalsun12-design/SourceNote/issues) 提交「申请体验」即可获取邀请码，无需加好友私聊。请勿上传隐私或敏感内容。）
+**静态互动演示**：<https://naturalsun12-design.github.io/SourceNote/>（GitHub Pages，无需登录，包含真实数据形态与证据点查演示，不调用后端。需要完整体验请按下方步骤本地部署。）
 
 ![任务结果与证据化学习笔记](docs/screenshots/workbench-result.png)
 
