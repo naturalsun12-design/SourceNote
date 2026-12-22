@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -72,7 +73,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("workbench")
 
-APP_VERSION = "3.5.2"
+APP_VERSION = "3.6.0"
 
 
 def _resolve_note_options(raw: Any, source_type: str, uid: int | None = None) -> dict[str, Any]:
@@ -158,14 +159,29 @@ app = FastAPI(title="AI 能力工作台", version=APP_VERSION)
 
 TASKS_LOCK = threading.RLock()
 # 双任务队列：CPU 队列（Whisper/ffmpeg）与 IO 队列（网页/RSS/LLM）彼此独立。
-CPU_LOCK = threading.Lock()
-IO_LOCK = threading.Lock()
+# IO 队列允许可配置的有限并发（默认 3），CPU 队列默认单并发，避免 4 核服务器上互相抢核。
+def _env_int(name: str, default: int, minimum: int = 1, maximum: int = 16) -> int:
+    try:
+        value = int(os.environ.get(name, str(default)))
+    except ValueError:
+        value = default
+    return max(minimum, min(maximum, value))
+
+
+CPU_CONCURRENCY = _env_int("WORKBENCH_CPU_CONCURRENCY", 1, 1, 4)
+IO_CONCURRENCY = _env_int("WORKBENCH_IO_CONCURRENCY", 3, 1, 8)
+MAX_ACTIVE_PER_USER = _env_int("WORKBENCH_MAX_ACTIVE_PER_USER", 1, 1, 4)
+CPU_LOCK = threading.Semaphore(CPU_CONCURRENCY)
+IO_LOCK = threading.Semaphore(IO_CONCURRENCY)
 RUN_LOCK = CPU_LOCK  # 兼容旧引用
 NOTE_LOCK = threading.Lock()
 _active_procs: dict[str, subprocess.Popen] = {}
 _tasks: list[dict[str, Any]] = []
 _login_failures: dict[str, list[float]] = {}
 IO_LANE_MIN_MEM_MB = int(os.environ.get("WORKBENCH_IO_MIN_MEM_MB", "550"))
+_LANE_METRICS_LOCK = threading.Lock()
+_LANE_ACTIVE: dict[str, int] = {"cpu": 0, "io": 0}
+_LANE_WAITING: dict[str, int] = {"cpu": 0, "io": 0}
 
 
 def _mem_available_mb() -> int | None:
@@ -197,15 +213,61 @@ def _preload_whisper_if_needed() -> None:
     log.info("whisper preload %s", "ready" if ok else "failed")
 
 
-def _lane_lock_for(task: dict[str, Any]) -> threading.Lock:
+def _lane_sem_for(task: dict[str, Any]) -> tuple[str, threading.Semaphore]:
     lane = source_adapters.lane_for(task)
     if lane == "cpu":
-        return CPU_LOCK
+        return "cpu", CPU_LOCK
     avail = _mem_available_mb()
     if avail is not None and avail < IO_LANE_MIN_MEM_MB:
         # 内存吃紧时不与 Whisper 并行，退化为串行等待 CPU 队列。
-        return CPU_LOCK
-    return IO_LOCK
+        return "cpu", CPU_LOCK
+    return "io", IO_LOCK
+
+
+def _lane_lock_for(task: dict[str, Any]) -> threading.Semaphore:
+    """Backward-compatible alias: returns the semaphore guarding the task's lane."""
+    return _lane_sem_for(task)[1]
+
+
+def _queue_snapshot() -> dict[str, Any]:
+    with _LANE_METRICS_LOCK:
+        active = dict(_LANE_ACTIVE)
+        waiting = dict(_LANE_WAITING)
+    return {
+        "io": {"active": active.get("io", 0), "waiting": waiting.get("io", 0), "concurrency": IO_CONCURRENCY},
+        "cpu": {"active": active.get("cpu", 0), "waiting": waiting.get("cpu", 0), "concurrency": CPU_CONCURRENCY},
+        "max_active_per_user": MAX_ACTIVE_PER_USER,
+        "io_fallback_to_cpu_min_mem_mb": IO_LANE_MIN_MEM_MB,
+    }
+
+
+@contextlib.contextmanager
+def _lane_slot(task: dict[str, Any]):
+    lane, sem = _lane_sem_for(task)
+    with _LANE_METRICS_LOCK:
+        _LANE_WAITING[lane] = _LANE_WAITING.get(lane, 0) + 1
+        task["queueLane"] = lane
+        task["queuePosition"] = _LANE_WAITING[lane]
+    acquired = False
+    try:
+        sem.acquire()
+        acquired = True
+        with _LANE_METRICS_LOCK:
+            _LANE_WAITING[lane] = max(0, _LANE_WAITING.get(lane, 1) - 1)
+            _LANE_ACTIVE[lane] = _LANE_ACTIVE.get(lane, 0) + 1
+            task["queuePosition"] = 0
+        yield lane
+    finally:
+        if acquired:
+            with _LANE_METRICS_LOCK:
+                _LANE_ACTIVE[lane] = max(0, _LANE_ACTIVE.get(lane, 1) - 1)
+            try:
+                sem.release()
+            except Exception:
+                pass
+        else:
+            with _LANE_METRICS_LOCK:
+                _LANE_WAITING[lane] = max(0, _LANE_WAITING.get(lane, 1) - 1)
 
 
 class TaskCancelled(Exception):
@@ -1852,7 +1914,7 @@ def run_task_worker(task_id: str) -> None:
                 save_tasks_locked()
                 return
         add_log(task, "任务已创建，等待执行队列…")
-        with _lane_lock_for(task):
+        with _lane_slot(task) as lane:
             task = find_task(task_id)
             if not task:
                 return
@@ -1862,7 +1924,9 @@ def run_task_worker(task_id: str) -> None:
                 save_tasks()
                 return
             adapter = source_adapters.adapter_for(task)
-            add_log(task, f"开始执行（队列：{adapter.get('lane', 'io')}）")
+            task["queueLane"] = lane
+            task["queuePosition"] = 0
+            add_log(task, f"开始执行（队列：{lane}，并发槽位 {IO_CONCURRENCY if lane == 'io' else CPU_CONCURRENCY}）")
             try:
                 runner = globals().get(adapter["runner"])
                 if not callable(runner):
@@ -2044,8 +2108,8 @@ def _check_user_can_create(user: dict[str, Any]) -> None:
     max_tasks = int(fresh.get("max_tasks") or auth.DEFAULT_MAX_TASKS)
     if count >= max_tasks:
         raise HTTPException(400, f"任务记录已达上限（{max_tasks} 条），请先删除不再需要的旧任务")
-    if active > 0:
-        raise HTTPException(429, "你已有任务正在进行或排队中，请等待完成后再提交")
+    if active >= MAX_ACTIVE_PER_USER:
+        raise HTTPException(429, f"你已有 {active} 个任务正在进行或排队中，请等待完成后再提交")
     used = user_storage_bytes(user["id"])
     quota = int(fresh.get("quota_bytes") or 0)
     if quota > 0 and used >= quota:
@@ -2161,7 +2225,7 @@ def _admin_system_snapshot() -> dict[str, Any]:
             "used_text": human_size(usage.used),
             "free_text": human_size(usage.free),
         },
-        "queue": {"running": running, "queued": queued},
+        "queue": {"running": running, "queued": queued, **_queue_snapshot()},
         "asr": {
             **content.whisper_status(),
             "model": os.environ.get("WHISPER_MODEL", "small"),
@@ -3253,6 +3317,232 @@ async def api_create_audio_task(
     return public_task(task)
 
 
+# ---------------- 统一链接分析入口（v3.6.0） ----------------
+ANALYZE_VIDEO_HOSTS = (
+    "douyin.com", "iesdouyin.com", "youtube.com", "youtu.be", "v.qq.com", "iqiyi.com",
+    "youku.com", "ximalaya.com", "xiaoyuzhoufm.com", "music.163.com", "ted.com",
+    "bilibili.com", "b23.tv",
+)
+
+
+def _analyze_extract_url(raw: str) -> str:
+    value = str(raw or "").strip()
+    if not value:
+        raise HTTPException(400, "请粘贴需要分析的内容链接")
+    extracted = url_utils.extract_first_url(value)
+    if extracted:
+        return extracted
+    if re.fullmatch(r"BV[0-9A-Za-z]{10}", value) or re.fullmatch(r"\d{12,}", value):
+        return value
+    if re.match(r"^https?://", value, flags=re.I):
+        return value
+    raise HTTPException(400, "未识别到 http:// 或 https:// 链接，请粘贴包含完整链接的分享文案或手动输入链接")
+
+
+def _analyze_detect_kind(url: str) -> str:
+    if re.fullmatch(r"BV[0-9A-Za-z]{10}", url) or re.fullmatch(r"\d{12,}", url):
+        return "bili"
+    try:
+        from urllib.parse import urlparse
+        host = (urlparse(url).hostname or "").lower()
+    except Exception:
+        host = ""
+    if host == "b23.tv" or host == "bilibili.com" or host.endswith(".bilibili.com"):
+        return "bili"
+    if any(host == h or host.endswith("." + h) for h in ANALYZE_VIDEO_HOSTS):
+        return "video"
+    if community_service.detect_platform(url) != "generic":
+        return "community"
+    path = ""
+    try:
+        from urllib.parse import urlparse
+        path = (urlparse(url).path or "").lower()
+    except Exception:
+        pass
+    if any(tok in path for tok in ("/rss", "/feed", "/atom", ".rss", ".xml")) or host.startswith("feed."):
+        return "rss"
+    return "article"
+
+
+def _analyze_preflight_sync(url: str, kind: str = "") -> dict[str, Any]:
+    kind = kind or _analyze_detect_kind(url)
+    if kind == "bili":
+        raw = preflight_url(url)
+        sub = str(raw.get("subtitleSource") or "")
+        has_sub = ("未检测到" not in sub) and bool(sub)
+        return {
+            "ok": True, "kind": "bili", "platform": "B站",
+            "title": raw.get("title") or "B站内容",
+            "author": raw.get("up") or raw.get("author") or "",
+            "durationSec": raw.get("durationSec") or 0,
+            "durationText": content.fmt_duration_text(float(raw.get("durationSec") or 0)) if raw.get("durationSec") else "",
+            "hasSubtitle": has_sub, "subtitleSource": sub,
+            "recommendation": raw.get("recommendation") or "将先尝试获取字幕，失败时自动语音转写",
+            "preflight": raw,
+        }
+    if kind == "video":
+        raw = video_service.preflight_video(url)
+        return {
+            "ok": True, "kind": "video", "platform": raw.get("platform") or "视频 / 播客",
+            "title": raw.get("title") or "视频学习笔记",
+            "author": raw.get("author") or "",
+            "durationSec": raw.get("durationSec") or 0,
+            "durationText": raw.get("durationText") or "",
+            "hasSubtitle": bool(raw.get("hasSubtitle")), "subtitleSource": raw.get("subtitleSource") or "",
+            "recommendation": raw.get("recommendation") or "将优先使用字幕，否则语音转写",
+            "preflight": raw,
+        }
+    if kind == "community":
+        raw = community_service.preflight_community(url, "auto")
+        if not raw.get("ok"):
+            raise ValueError(str(raw.get("error") or "社区页面抓取失败，请检查共享 Cookie 或粘贴正文"))
+        return {
+            "ok": True, "kind": "community", "platform": raw.get("platform") or "问答社区",
+            "title": raw.get("title") or "社区讨论",
+            "author": raw.get("author") or "", "durationSec": 0, "durationText": "",
+            "hasSubtitle": None, "subtitleSource": "社区正文与评论",
+            "recommendation": "已识别社区页面，可直接生成带引用的学习笔记",
+            "preflight": raw,
+        }
+    if kind == "rss":
+        raw = rss_service.preflight_rss(url)
+        is_feed = raw.get("kind") == "feed"
+        return {
+            "ok": True, "kind": "rss" if is_feed else "article", "platform": "RSS 订阅源" if is_feed else (raw.get("site") or "网页文章"),
+            "title": raw.get("feedTitle") or raw.get("title") or "资讯",
+            "author": raw.get("author") or "", "durationSec": 0, "durationText": "",
+            "hasSubtitle": None, "subtitleSource": "RSS 订阅内容" if is_feed else "网页正文",
+            "recommendation": raw.get("recommendation") or ("订阅源包含多篇文章，默认取最新 3 篇" if is_feed else "正文可正常读取"),
+            "preflight": raw,
+        }
+    # article / generic webpage
+    raw = content.preflight_article(url)
+    return {
+        "ok": True, "kind": "article", "platform": raw.get("site") or "网页文章",
+        "title": raw.get("title") or "网页文章",
+        "author": raw.get("author") or "", "durationSec": 0, "durationText": "",
+        "hasSubtitle": None, "subtitleSource": "网页正文",
+        "recommendation": raw.get("recommendation") or "正文已提取，可直接生成证据化学习笔记",
+        "preflight": raw,
+    }
+
+
+def _analyze_preflight_with_fallback(url: str, kind: str = "") -> dict[str, Any]:
+    if kind:
+        try:
+            return _analyze_preflight_sync(url, kind)
+        except Exception as exc:
+            raise ValueError(str(exc) or "链接预检失败")
+    errors: list[str] = []
+    detected = _analyze_detect_kind(url)
+    order = [detected]
+    for k in ("article", "rss", "video"):
+        if k not in order:
+            order.append(k)
+    for k in order:
+        try:
+            return _analyze_preflight_sync(url, k)
+        except Exception as exc:
+            errors.append(f"{k}: {str(exc)[:180]}")
+    raise ValueError("暂不支持或无法解析该链接：" + "；".join(errors[:3]))
+
+
+@app.post("/api/analyze/preflight")
+async def api_analyze_preflight(request: Request):
+    current_user(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    url = _analyze_extract_url((body or {}).get("url") or "")
+    try:
+        result = await asyncio.to_thread(_analyze_preflight_with_fallback, url, str((body or {}).get("kind") or ""))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, f"链接预检失败：{exc}")
+    result["url"] = url
+    return result
+
+
+async def _clone_json_request(request: Request, payload: dict[str, Any]) -> Request:
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    headers = [(k, v) for k, v in request.scope.get("headers", []) if k.lower() not in (b"content-length", b"content-type")]
+    headers.extend([(b"content-length", str(len(data)).encode("ascii")), (b"content-type", b"application/json")])
+    scope = dict(request.scope)
+    scope.update({"type": "http", "method": "POST", "headers": headers})
+    sent = False
+
+    async def receive():
+        nonlocal sent
+        if not sent:
+            sent = True
+            return {"type": "http.request", "body": data, "more_body": False}
+        return {"type": "http.disconnect"}
+
+    return Request(scope, receive)
+
+
+@app.post("/api/analyze/tasks")
+async def api_analyze_create_task(request: Request):
+    user = current_user(request)
+    _check_user_can_create(user)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    body = body or {}
+    url = _analyze_extract_url(body.get("url") or "")
+    kind = str(body.get("kind") or "").strip()
+    pre = body.get("preflight")
+    if not kind:
+        kind = _analyze_detect_kind(url)
+    if not isinstance(pre, dict) or not pre:
+        try:
+            result = await asyncio.to_thread(_analyze_preflight_with_fallback, url, kind)
+            kind = result.get("kind") or kind
+            pre = result.get("preflight") or {}
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        except Exception as exc:
+            raise HTTPException(502, f"链接预检失败：{exc}")
+    note = bool(body.get("note", True))
+    longimage = bool(body.get("longimage", True))
+    note_options = body.get("note_options")
+    if kind == "bili":
+        payload = {
+            "url": url, "keyframe": str(body.get("keyframe") or "off"),
+            "comments": bool(body.get("comments", False)), "note": note, "longimage": longimage,
+            "preflight": pre, "note_options": note_options,
+        }
+        return await api_create_bili_task(await _clone_json_request(request, payload))
+    if kind == "video":
+        payload = {
+            "url": url, "preflight": pre, "language": str(body.get("language") or "中文"),
+            "note": note, "longimage": longimage, "note_options": note_options,
+        }
+        return await api_create_video_task(await _clone_json_request(request, payload))
+    if kind == "community":
+        payload = {
+            "url": url, "preflight": pre, "platform": str(body.get("platform") or "auto"),
+            "comments": bool(body.get("comments", True)), "note": note, "longimage": longimage,
+            "note_options": note_options,
+        }
+        return await api_create_community_task(await _clone_json_request(request, payload))
+    if kind == "rss":
+        payload = {
+            "url": url, "preflight": pre, "limit": int(body.get("limit") or 3),
+            "note": note, "longimage": longimage, "note_options": note_options,
+        }
+        return await api_create_rss_task(await _clone_json_request(request, payload))
+    payload = {
+        "url": url, "preflight": pre, "note": note, "longimage": longimage, "note_options": note_options,
+    }
+    return await api_create_web_task(await _clone_json_request(request, payload))
+
+
 @app.post("/api/web/preflight")
 async def api_web_preflight(request: Request):
     current_user(request)
@@ -3861,6 +4151,34 @@ async def api_create_bili_task(request: Request):
     add_log(task, f"创建任务 {tid} · {task['title']}")
     threading.Thread(target=run_task_worker, args=(tid,), daemon=True).start()
     return public_task(task)
+
+
+@app.get("/api/tasks/{task_id}/evidence")
+def api_task_evidence(task_id: str, request: Request):
+    user = current_user(request)
+    task = get_task_for_user(task_id, user)
+    if not task:
+        raise HTTPException(404, "任务不存在")
+    items: list[dict[str, Any]] = []
+    ad = task.get("_archiveDir")
+    idx = Path(ad) / "indexes" / "证据索引.jsonl" if ad else None
+    if idx and idx.is_file():
+        for line in idx.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except Exception:
+                continue
+            if not isinstance(rec, dict):
+                continue
+            text = auto_note.evidence_text(rec)
+            eid = auto_note.evidence_id(rec)
+            if not text or not eid:
+                continue
+            items.append({"eid": eid, "time": auto_note.time_label(rec), "text": text})
+    return {"taskId": task_id, "items": items[:300]}
 
 
 @app.get("/api/tasks/{task_id}/longimage.png")

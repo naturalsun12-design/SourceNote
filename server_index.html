@@ -565,6 +565,12 @@ main{margin-left:224px;min-height:100vh;padding:0 34px 60px}
   .note-grid2{grid-template-columns:1fr}
   .chat-drawer{right:8px;left:8px;width:auto;bottom:8px;height:70vh}
 }
+.evidence-layout{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,.65fr);gap:16px;align-items:start}
+.evidence-side{position:sticky;top:12px;max-height:72vh;overflow:auto;border:1px solid var(--line);border-radius:14px;padding:12px;background:#fafbfd}
+.ev-card{border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin-top:8px;background:#fff;font-size:12.5px;line-height:1.6;transition:border-color .2s,background .2s}
+.ev-card.active{border-color:var(--blue);background:#eef4ff;box-shadow:0 0 0 2px rgba(37,99,235,.12)}
+.ev-card .ev-meta{font-size:11.5px;color:#64748b;margin-bottom:3px}
+@media(max-width:900px){.evidence-layout{grid-template-columns:1fr}.evidence-side{position:static;max-height:none}}
 </style>
 </head>
 <body>
@@ -854,7 +860,8 @@ function visibleNavItems(){
 
 /* ================= 状态 ================= */
 let S = {
-  view:'home', pluginId:null, runner:null, resultTab:'note', filter:'全部', q:'', envChecking:false, unlocked:false
+  view:'home', pluginId:null, runner:null, resultTab:'note', filter:'全部', q:'', envChecking:false, unlocked:false,
+  analyze:{ url:'', phase:'idle', data:null, error:'', note:true, longimage:true }
 };
 let runToken = 0, runTimer = null;
 
@@ -1129,6 +1136,14 @@ function viewHtml(){
 function afterRender(){
   const log = $('#logConsole'); if(log) log.scrollTop = log.scrollHeight;
   if(S._refocusSearch){ S._refocusSearch = false; const inp = $('#pluginSearch'); if(inp){ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }
+  if(S.pendingEvidenceRef && S.resultTab === 'note'){
+    const ev = document.getElementById('ev-ref-' + String(S.pendingEvidenceRef));
+    if(ev){
+      document.querySelectorAll('.ev-card.active').forEach(x=>x.classList.remove('active'));
+      ev.classList.add('active'); S.pendingEvidenceRef = null;
+      setTimeout(()=>{ try{ ev.scrollIntoView({behavior:'smooth', block:'center'}); }catch(e){} }, 30);
+    }
+  }
 }
 function renderLock(){
   const settings = getSettings();
@@ -1194,15 +1209,11 @@ function renderHome(){
     <div class="hero-main">
       <div class="hero-kicker">● ${greet}，欢迎回到工作台</div>
       <h1>把 AI 能力，<br><em>装进一个工作台</em></h1>
-      <p class="lead">7 个真实可用的来源入口：B站视频 / 图文、视频 / 播客、录音文件、网页与公众号文章、书籍 / 电子书、新闻 RSS、问答社区。统一完成证据归档、DeepSeek 学习笔记、验收评分与图文长图。</p>
+      <p class="lead">证据化 AI 学习笔记：把视频、播客、文章、播客与社区讨论转成结构化笔记，每条结论都能回到原文或时间戳。</p>
       <div class="hero-actions">
-        <button class="btn btn-primary" onclick="openPlugin('bilibili-extract')">🎬 B站视频 / 图文</button>
-        <button class="btn btn-ghost" onclick="openPlugin('audio-note')">🎙️ 录音转笔记</button>
-        <button class="btn btn-ghost" onclick="openPlugin('web-article')">🌐 网页 / 公众号文章</button>
-        <button class="btn btn-ghost" onclick="openPlugin('video-note')">📺 视频 / 播客</button>
-        <button class="btn btn-ghost" onclick="openPlugin('book-note')">📚 书籍拆解</button>
-        <button class="btn btn-ghost" onclick="openPlugin('rss-news')">📰 RSS 新闻</button>
-        <button class="btn btn-ghost" onclick="openPlugin('community-note')">💬 社区问答</button>
+        <button class="btn btn-primary" onclick="focusAnalyzeInput()">🔗 粘贴链接，自动分析</button>
+        <button class="btn btn-ghost" onclick="openPlugin('audio-note')">🎙️ 上传录音</button>
+        <button class="btn btn-ghost" onclick="openPlugin('book-note')">📚 电子书拆解</button>
         <button class="btn btn-ghost" onclick="showSampleResult()">查看示例结果</button>
       </div>
     </div>
@@ -1212,6 +1223,8 @@ function renderHome(){
       <div class="art-card art-3">🖼️ 图文长图<small>1784 × 13626 · PNG</small><div class="art-bar"><i style="width:64%"></i></div></div>
     </div>
   </section>
+
+  ${renderAnalyzeBox()}
 
   <div class="stats-row">
     <div class="stat-card"><div class="stat-icon accent-blue">🧩</div><div><div class="stat-num">${plugins.length}</div><div class="stat-label">可用功能</div></div></div>
@@ -1230,6 +1243,87 @@ function renderHome(){
   <div class="section-head"><div><h2>最近任务</h2><p>${SERVER_MODE?'任务记录保存在服务器，按账号隔离，刷新后仍可查看':'任务记录保存在当前浏览器，刷新后仍可查看'}</p></div><button class="btn btn-ghost btn-sm" onclick="go('tasks')">全部任务 →</button></div>
   <div class="recent-list">${recent || `<div class="empty-state"><div class="emoji">🗂️</div><h3>还没有任务</h3><p>从功能广场选择一个功能开始吧</p></div>`}</div>
   `;
+}
+function renderAnalyzeBox(){
+  const a = S.analyze || { url:'', phase:'idle', data:null, error:'', note:true, longimage:true };
+  const busy = a.phase === 'preflighting' || a.phase === 'submitting';
+  const d = a.data;
+  let body = '';
+  if(a.phase === 'preflighting'){
+    body = `<div class="note-gen-progress" style="margin-top:12px"><div class="spinner"></div><div><b>正在识别来源并预检…</b><p>正在判断链接属于 B站、抖音、视频/播客、社区、RSS 还是网页文章，通常几秒完成。</p></div></div>`;
+  } else if(a.error){
+    body = `<div class="quality-issues" style="margin-top:12px"><div class="qi-row qi-fail"><span>❌</span><span>${esc(a.error)}</span></div></div>`;
+  } else if(d){
+    const meta = [
+      d.platform ? `<span class="chip chip-blue">${esc(d.platform)}</span>` : '',
+      d.author ? `<span class="chip chip-gray">作者 ${esc(d.author)}</span>` : '',
+      d.durationText ? `<span class="chip chip-gray">时长 ${esc(d.durationText)}</span>` : '',
+      d.subtitleSource ? `<span class="chip ${d.hasSubtitle===false?'chip-amber':'chip-green'}">${esc(d.subtitleSource)}</span>` : ''
+    ].filter(Boolean).join(' ');
+    body = `<div style="margin-top:14px;border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:#fafbfd">
+      <div style="display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap">
+        <div style="min-width:0;flex:1"><b style="font-size:15px;word-break:break-word">${esc(d.title||'未命名内容')}</b>
+          <div style="margin-top:7px;display:flex;gap:6px;flex-wrap:wrap">${meta}</div>
+          <div class="help" style="margin-top:8px">${esc(d.recommendation||'')}</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <label class="help" style="display:flex;gap:5px;align-items:center;cursor:pointer"><input type="checkbox" ${a.note?'checked':''} onchange="S.analyze.note=this.checked"> 生成笔记</label>
+          <label class="help" style="display:flex;gap:5px;align-items:center;cursor:pointer"><input type="checkbox" ${a.longimage?'checked':''} onchange="S.analyze.longimage=this.checked"> 生成图文长图</label>
+          <button class="btn btn-primary" id="analyzeStartBtn" onclick="startAnalyzeTask()" ${busy?'disabled':''}>${a.phase==='submitting'?'正在提交…':'生成学习笔记 →'}</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  return `<section class="card" id="analyzeBox" style="padding:18px 20px;margin-top:18px;border:1.5px solid var(--blue-soft,#dbe7ff);background:linear-gradient(135deg,#f7faff,#ffffff)">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+      <div><b style="font-size:15px">🔗 总的分析入口</b><div class="help">粘贴任意内容链接或分享文案，自动识别来源并分析，无需先选功能</div></div>
+      <span class="chip chip-blue">自动识别来源</span>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <input id="analyzeUrl" type="text" value="${esc(a.url||'')}" placeholder="粘贴 B站 / 抖音 / 视频播客 / 公众号 / RSS / 知乎微博小红书链接，或分享文案" oninput="S.analyze.url=this.value; S.analyze.error=''"
+        onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); doAnalyzePreflight(); }"
+        style="flex:1;min-width:220px;padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;font-size:13.5px;outline:none">
+      <button class="btn btn-primary" id="analyzePreflightBtn" onclick="doAnalyzePreflight()" ${busy?'disabled':''}>${a.phase==='preflighting'?'识别中…':'识别并预检'}</button>
+    </div>
+    <div class="help" style="margin-top:8px">支持：B站视频/图文、抖音、视频/播客平台、网页与公众号文章、RSS 订阅源、知乎/微博/小红书社区。电子书与本地录音请使用下方对应入口上传。</div>
+    ${body}
+  </section>`;
+}
+function focusAnalyzeInput(){
+  go('home');
+  setTimeout(()=>{ const el = $('#analyzeUrl'); if(el){ el.focus(); el.scrollIntoView({behavior:'smooth', block:'center'}); } }, 60);
+}
+async function doAnalyzePreflight(){
+  const a = S.analyze;
+  const raw = String(a.url || '').trim();
+  if(!raw){ toast('请先粘贴内容链接', 'warn'); const el = $('#analyzeUrl'); if(el) el.focus(); return; }
+  const ex = extractUrlFromText(raw);
+  if(ex.url && ex.url !== raw){ a.url = ex.url; if(ex.count > 1) toast('检测到多个链接，已提取第一个', 'warn'); }
+  a.phase = 'preflighting'; a.error = ''; a.data = null; render();
+  try{
+    const data = await apiJSON('/api/analyze/preflight', {method:'POST', body: JSON.stringify({url:a.url})});
+    a.phase = 'idle'; a.data = data; render();
+  }catch(e){
+    a.phase = 'idle'; a.error = e.message || '链接识别失败'; render();
+  }
+}
+async function startAnalyzeTask(){
+  const a = S.analyze;
+  if(!a.data){ doAnalyzePreflight(); return; }
+  a.phase = 'submitting'; a.error = ''; render();
+  try{
+    const task = await apiJSON('/api/analyze/tasks', {method:'POST', body: JSON.stringify({
+      url:a.data.url || a.url, kind:a.data.kind, preflight:a.data.preflight,
+      note:!!a.note, longimage:!!a.longimage, keyframe:'off'
+    })});
+    if(!Array.isArray(SERVER_TASKS)) SERVER_TASKS = [];
+    const i = SERVER_TASKS.findIndex(t=>t.id===task.id); if(i>=0) SERVER_TASKS[i]=task; else SERVER_TASKS.unshift(task);
+    a.phase = 'idle'; a.url = ''; a.data = null; a.error = '';
+    toast('任务已创建，正在生成学习笔记', 'success');
+    viewTask(task.id);
+  }catch(e){
+    a.phase = 'idle'; a.error = e.message || '任务创建失败'; render();
+  }
 }
 function pluginCard(p){
   const ready = p.status === 'ready';
@@ -2542,7 +2636,10 @@ function renderNotePanel(res, task){
   const optSum = (task && (task.noteOptionsSummary || task.note_options_summary)) || sc.note_options_summary || '';
   const issues = Array.isArray(sc.issues) ? sc.issues : [];
   const canRegen = SERVER_MODE && task && !task.isSeed && !task.isPreview;
-  return `<div class="score-strip">
+  const evidenceHtml = renderEvidenceSide(res, task);
+  const layoutOpen = evidenceHtml ? '<div class="evidence-layout">' : '';
+  const layoutClose = evidenceHtml ? '</div>' : '';
+  return `${layoutOpen}<div>${''}<div class="score-strip">
     <span class="chip ${statusCls}">质量 ${esc(status)}</span>
     <span class="chip chip-blue">字数 ${sc.actual_note_chars||0}</span>
     <span class="chip chip-blue">压缩比 ${sc.actual_compression_ratio??'—'}</span>
@@ -2553,7 +2650,72 @@ function renderNotePanel(res, task){
     <span class="chip chip-gray">${task && task.isSeed?'已归档示例 · 可直接回查':(engine ? esc(engine + fb) + ' · 证据可回查' : '服务器自动整理 · 证据可回查')}</span>
   </div>
   ${issues.length?`<div class="quality-issues">${issues.map(i=>`<div class="qi-row ${i.level==='fail'?'qi-fail':'qi-warn'}"><span>${i.level==='fail'?'❌':'⚠️'}</span><span>${esc(i.message||i.code||'')}</span></div>`).join('')}${canRegen?`<div style="margin-top:8px"><button class="btn btn-soft btn-sm" onclick="openNoteOptionsModal()">🎛️ 调整调控参数并重新生成</button></div>`:''}</div>`:''}
-  <article class="md-preview">${mdToHtml(res.noteMd)}</article>`;
+  <article class="md-preview">${mdToHtml(res.noteMd)}</article></div>${evidenceHtml}${layoutClose}`;
+}
+const EVIDENCE_CACHE = {};
+const EVIDENCE_LOADING = {};
+async function loadTaskEvidence(taskId){
+  if(!taskId || EVIDENCE_CACHE[taskId] || EVIDENCE_LOADING[taskId]) return;
+  EVIDENCE_LOADING[taskId] = true;
+  try{
+    const data = await apiJSON('/api/tasks/' + encodeURIComponent(taskId) + '/evidence');
+    EVIDENCE_CACHE[taskId] = { items: Array.isArray(data.items) ? data.items : [], error:'' };
+  }catch(e){
+    EVIDENCE_CACHE[taskId] = { items: [], error: e.message || '证据加载失败' };
+  }
+  EVIDENCE_LOADING[taskId] = false;
+  if(S.view === 'plugin' && S.runner && S.runner.task && S.runner.task.id === taskId) render();
+}
+function parseNoteRefMap(md){
+  const map = {};
+  String(md || '').replace(/^\[(\d{1,3})\]:\s*([^\s·]+)/gm, (m, n, eid) => { map[String(n)] = eid; return m; });
+  return map;
+}
+function renderEvidenceSide(res, task){
+  const md = String(res.noteMd || '');
+  const refMap = parseNoteRefMap(md);
+  const refKeys = Object.keys(refMap);
+  if(!task || (!refKeys.length && !SERVER_MODE)) return '';
+  const tid = task.id || '';
+  const cache = EVIDENCE_CACHE[tid];
+  if(!cache && tid && !task.isPreview) loadTaskEvidence(tid);
+  const items = (cache && cache.items) || [];
+  const byEid = {}; items.forEach(it => { byEid[String(it.eid)] = it; });
+  const usedRefs = [];
+  const seen = new Set();
+  String(md).replace(/\[(\d{1,3})\]/g, (m, n) => { if(refMap[String(n)] && !seen.has(String(n))){ seen.add(String(n)); usedRefs.push(String(n)); } return m; });
+  const ordered = (usedRefs.length ? usedRefs : refKeys).sort((a,b)=>Number(a)-Number(b));
+  let inner = '';
+  if(!cache){ inner = `<div class="help">正在加载证据原文…</div>`; }
+  else if(cache.error){ inner = `<div class="help">${esc(cache.error)}</div>`; }
+  else if(!ordered.length && !items.length){ inner = `<div class="help">本任务暂无证据索引</div>`; }
+  else if(ordered.length){
+    inner = ordered.map(n => {
+      const eid = refMap[n];
+      const it = byEid[String(eid)] || (items[Number(n)-1] || {});
+      const time = it.time ? `<span class="chip chip-gray" style="font-size:10px;margin-left:6px">${esc(it.time)}</span>` : '';
+      const text = it.text || (eid ? ('证据编号 ' + eid + '（原文索引未返回）') : '未找到该引用对应证据');
+      return `<div class="ev-card" id="ev-ref-${n}" data-ref="${n}"><div class="ev-meta"><b style="color:var(--blue)">[${n}]</b>${time}</div><div>${esc(text)}</div></div>`;
+    }).join('');
+  } else {
+    inner = items.slice(0, 80).map((it, i) => `<div class="ev-card" id="ev-ref-${i+1}"><div class="ev-meta"><b style="color:var(--blue)">[${i+1}]</b>${it.time?`<span class="chip chip-gray" style="font-size:10px;margin-left:6px">${esc(it.time)}</span>`:''}</div><div>${esc(it.text)}</div></div>`).join('');
+  }
+  return `<aside class="evidence-side"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px"><b style="font-size:13.5px">🔎 证据原文</b><span class="chip chip-blue">${ordered.length || Math.min(items.length,80)} 条</span></div><div class="help">点击笔记中的 [n] 引用即可定位到对应原文段落或时间戳</div>${inner}</aside>`;
+}
+function jumpToEvidence(n){
+  S.pendingEvidenceRef = String(n);
+  if(S.resultTab !== 'note'){ S.resultTab = 'note'; render(); return; }
+  const el = document.getElementById('ev-ref-' + String(n));
+  if(el){
+    document.querySelectorAll('.ev-card.active').forEach(x=>x.classList.remove('active'));
+    el.classList.add('active');
+    el.scrollIntoView({behavior:'smooth', block:'center'});
+    S.pendingEvidenceRef = null;
+  } else {
+    const t = S.runner && S.runner.task;
+    if(t && t.id) loadTaskEvidence(t.id);
+    toast('正在定位证据 [' + n + ']');
+  }
 }
 function renderImagePanel(res, task){
   if(!res.longImage) return `<div class="empty-state" style="padding:34px 16px"><div class="emoji">🖼️</div><h3>本次未生成图文长图</h3><p>创建任务时未勾选「生成图文长图」，或长图渲染未成功；笔记与正文仍可下载。</p></div>`;
@@ -2993,7 +3155,7 @@ function inlineMd(s){
     if(u.startsWith('http')) return `<a href="${url}" target="_blank" rel="noopener">${text}</a>`;
     return `<span class="cite">${text}</span>`;
   });
-  s = s.replace(/\[(\d+)\]/g, '<sup class="ref">[$1]</sup>');
+  s = s.replace(/\[(\d+)\]/g, '<sup class="ref" style="cursor:pointer" title="查看原文证据" onclick="jumpToEvidence($1)">[$1]</sup>');
   return s;
 }
 
