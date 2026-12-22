@@ -7,6 +7,7 @@ import asyncio
 import json
 import logging
 import os
+import queue
 import re
 import shutil
 import signal
@@ -19,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 import auth_db as auth
 
@@ -71,7 +72,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("workbench")
 
-APP_VERSION = "3.4.0"
+APP_VERSION = "3.5.0"
 
 
 def _resolve_note_options(raw: Any, source_type: str, uid: int | None = None) -> dict[str, Any]:
@@ -3019,7 +3020,75 @@ async def api_task_chat(task_id: str, request: Request):
     return await asyncio.to_thread(_task_chat_sync, task_id, user, body)
 
 
-def _task_chat_sync(task_id: str, user: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+@app.post("/api/tasks/{task_id}/chat/stream")
+async def api_task_chat_stream(task_id: str, request: Request):
+    user = current_user(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    task, message, mode, hist_simple, ctx, source_type, archive_dir = await asyncio.to_thread(
+        _prepare_chat_sync, task_id, user, body
+    )
+    if mode != "qa":
+        raise HTTPException(400, "改写笔记请使用普通问答接口")
+    stop_event = threading.Event()
+    events: queue.Queue = queue.Queue()
+
+    def worker():
+        try:
+            for ev in llm_service.stream_task_question(
+                archive_dir, source_type, ctx, question=message, history=hist_simple,
+                should_stop=stop_event.is_set,
+            ):
+                if stop_event.is_set():
+                    return
+                if ev.get("type") == "done":
+                    answer = str(ev.get("answer") or "").strip() or "当前材料未提及，无法回答这个问题。"
+                    meta = {
+                        "type": "qa", "citations": ev.get("citations") or [],
+                        "model": ev.get("model") or "", "usage": ev.get("usage") or {},
+                        "cited_refs": ev.get("cited_refs") or [],
+                    }
+                    user_row = auth.add_chat_message(task_id, int(user["id"]), "user", message, {"mode": mode})
+                    asst_row = auth.add_chat_message(task_id, int(user["id"]), "assistant", answer, meta)
+                    ev["answer"] = answer
+                    ev["userMessage"] = user_row
+                    ev["message"] = asst_row
+                events.put(ev)
+        except Exception as exc:
+            log.warning("chat stream failed for %s: %s", task_id, exc)
+            try:
+                add_log(task, f"AI 流式问答失败：{str(exc)[:180]}", "lg-error")
+            except Exception:
+                pass
+            events.put({"type": "error", "message": f"AI 问答失败：{str(exc)[:240]}"})
+        finally:
+            events.put(None)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+    async def gen():
+        try:
+            while True:
+                ev = await asyncio.to_thread(events.get)
+                if ev is None:
+                    break
+                yield "data: " + json.dumps(ev, ensure_ascii=False) + "\n\n"
+                if ev.get("type") == "error":
+                    break
+        finally:
+            stop_event.set()
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+def _prepare_chat_sync(task_id: str, user: dict[str, Any], body: dict[str, Any]):
     task = _require_task_owner(task_id, user)
     if not _archive_has_evidence(task):
         raise HTTPException(400, "当前任务没有已归档证据，无法进行问答")
@@ -3041,6 +3110,11 @@ def _task_chat_sync(task_id: str, user: dict[str, Any], body: dict[str, Any]) ->
     ctx = _task_context_for_note(task)
     source_type = _task_source_type(task)
     archive_dir = Path(task["_archiveDir"])
+    return task, message, mode, hist_simple, ctx, source_type, archive_dir
+
+
+def _task_chat_sync(task_id: str, user: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    task, message, mode, hist_simple, ctx, source_type, archive_dir = _prepare_chat_sync(task_id, user, body)
     try:
         if mode == "rewrite":
             current_md = ""

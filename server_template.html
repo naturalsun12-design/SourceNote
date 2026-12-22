@@ -2819,7 +2819,7 @@ function renderTaskChat(task){
         const meta = msg.meta || {};
         if(isUser) return `<div class="chat-msg chat-user"><div class="chat-bubble">${esc(msg.content||'')}</div></div>`;
         const isRewrite = meta.type === 'rewrite' && meta.proposedNote;
-        return `<div class="chat-msg chat-assistant"><div class="chat-avatar">✦</div><div class="chat-bubble">
+        return `<div class="chat-msg chat-assistant${meta.streaming?' streaming':''}"><div class="chat-avatar">✦</div><div class="chat-bubble">
           ${isRewrite?`<div class="chat-rewrite-tag">改写草稿 · ${esc(meta.model||'模型')}</div><div class="chat-md chat-rewrite-preview">${mdToHtml(meta.proposedNote)}</div>
           <div class="chat-rewrite-actions"><button class="btn btn-primary btn-sm" onclick="applyChatRewrite('${esc(msg.id||'')}')">✅ 应用到当前笔记</button><span class="help" style="margin:0">会保存为新版本，可回滚</span></div>`
           :`<div class="chat-md">${mdToHtml(msg.content||'')}</div>${renderCitations(msg)}`}
@@ -2847,6 +2847,50 @@ function renderTaskChat(task){
 function setChatMode(mode){ const id = S.chat ? S.chat.taskId : modalTaskTaskId(); const c = ensureChat(id); c.mode = mode==='rewrite'?'rewrite':'qa'; render(); if(c.open){ setTimeout(scrollChatToBottom, 20); } }
 function onChatInput(v){ const c = S.chat; if(!c) return; c.input = v; const btn = document.querySelector('.chat-input-row .btn'); if(btn) btn.disabled = c.loading || !v.trim(); }
 function useChatSuggestion(text){ const c = S.chat; if(!c) return; c.input = text; render(); const el = document.querySelector('#chatInput'); if(el) el.focus(); }
+function updateStreamingBubble(content){
+  const el = document.querySelector('.chat-msg.streaming .chat-md');
+  if(el){ el.innerHTML = mdToHtml(content || '正在思考…'); scrollChatToBottom(); }
+  else { render(); setTimeout(scrollChatToBottom, 20); }
+}
+async function streamChatQA(taskId, message){
+  const resp = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/chat/stream`, {
+    method:'POST', headers:{'Content-Type':'application/json'}, credentials:'same-origin',
+    body: JSON.stringify({message, mode:'qa'})
+  });
+  if(!resp.ok){
+    let detail = '';
+    try { const j = await resp.json(); detail = j.detail || j.error || ''; } catch(e){}
+    throw new Error(detail || ('HTTP ' + resp.status));
+  }
+  if(!resp.body) throw new Error('当前浏览器不支持流式响应');
+  const reader = resp.body.getReader(); const decoder = new TextDecoder();
+  let buf = '', final = null;
+  while(true){
+    const {value, done} = await reader.read();
+    if(done) break;
+    buf += decoder.decode(value, {stream:true});
+    let idx;
+    while((idx = buf.indexOf('\n\n')) >= 0){
+      const block = buf.slice(0, idx); buf = buf.slice(idx + 2);
+      let data = '';
+      for(const line of block.split('\n')){ if(line.startsWith('data:')) data += line.slice(5).trim(); }
+      if(!data) continue;
+      let ev; try { ev = JSON.parse(data); } catch(e){ continue; }
+      if(ev.type === 'delta'){
+        const c = S.chat; if(!c || c.taskId !== taskId) return final;
+        const am = (c.messages || []).find(m => m.id === 'pending-assistant');
+        if(am){ am.content += ev.text || ''; am.meta = Object.assign({}, am.meta, {streaming:true}); }
+        updateStreamingBubble(am ? am.content : '');
+      } else if(ev.type === 'done'){
+        final = ev;
+      } else if(ev.type === 'error'){
+        throw new Error(ev.message || 'AI 问答失败');
+      }
+    }
+  }
+  if(!final) throw new Error('流式响应未完成');
+  return final;
+}
 function sendChatMessage(){
   const c = S.chat; if(!c || c.loading) return;
   const text = String(c.input || '').trim(); if(!text){ toast('请输入问题或改写指令','warn'); return; }
@@ -2854,6 +2898,31 @@ function sendChatMessage(){
   const taskId = c.taskId; const mode = c.mode || 'qa';
   c.input = ''; c.loading = true; c.error = '';
   S.chat.messages.push({ id:'pending-user', role:'user', content:text, meta:{mode} });
+  if(mode === 'qa'){
+    S.chat.messages.push({ id:'pending-assistant', role:'assistant', content:'', meta:{type:'qa', citations:[], streaming:true} });
+    render(); setTimeout(scrollChatToBottom, 30);
+    streamChatQA(taskId, text).then(()=>{
+      if(!S.chat || S.chat.taskId !== taskId) return;
+      return apiJSON(`/api/tasks/${encodeURIComponent(taskId)}/chat/history`).then(h=>{
+        if(!S.chat || S.chat.taskId !== taskId) return;
+        S.chat.messages = (h && h.messages) || []; S.chat.loaded = true; S.chat.loading = false; render(); setTimeout(scrollChatToBottom, 30);
+      }).catch(()=>{
+        if(!S.chat || S.chat.taskId !== taskId) return;
+        S.chat.loading = false; render();
+      });
+    }).catch(err=>{
+      if(!S.chat || S.chat.taskId !== taskId) return;
+      S.chat.messages = (S.chat.messages || []).filter(m => m.id !== 'pending-assistant');
+      apiJSON(`/api/tasks/${encodeURIComponent(taskId)}/chat`, {method:'POST', body:JSON.stringify({message:text, mode})}).then(()=>{
+        if(!S.chat || S.chat.taskId !== taskId) return;
+        return apiJSON(`/api/tasks/${encodeURIComponent(taskId)}/chat/history`).then(h=>{
+          if(!S.chat || S.chat.taskId !== taskId) return;
+          S.chat.messages = (h && h.messages) || []; S.chat.loaded = true; S.chat.loading = false; render(); setTimeout(scrollChatToBottom, 30);
+        });
+      }).catch(e=>{ if(!S.chat || S.chat.taskId !== taskId) return; S.chat.loading = false; S.chat.error = e.message || 'AI 问答失败'; render(); setTimeout(scrollChatToBottom, 30); toast('AI 问答失败：' + (e.message||''), 'error'); });
+    });
+    return;
+  }
   render(); setTimeout(scrollChatToBottom, 30);
   apiJSON(`/api/tasks/${encodeURIComponent(taskId)}/chat`, {method:'POST', body:JSON.stringify({message:text, mode})}).then(data=>{
     if(!S.chat || S.chat.taskId !== taskId) return;

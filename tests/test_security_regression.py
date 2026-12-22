@@ -212,6 +212,37 @@ class TaskRuntimeV340Test(unittest.TestCase):
         self.assertEqual(len(selected), 20)
         self.assertIn("e137", [x["_eid"] for x in selected])
 
+    def test_stream_llm_parser_and_question_events(self):
+        import llm_service as ls
+        class FakeStreamResp:
+            status_code = 200
+            text = ""
+            def iter_lines(self, decode_unicode=True):
+                yield 'data: {"choices":[{"delta":{"content":"测试"}}]}'
+                yield 'data: {"choices":[{"delta":{"content":"回答 [1]"}}]}'
+                yield 'data: [DONE]'
+            def close(self):
+                pass
+        orig_post = ls.requests.post
+        orig_prepare = ls._prepare_task_question
+        orig_stream = ls._call_llm_stream
+        try:
+            ls.requests.post = lambda *a, **kw: FakeStreamResp()
+            cfg = {"api_key": "x", "base_url": "https://example.com", "model": "test-model", "enabled": True}
+            deltas = list(ls._call_llm_stream(cfg, [{"role": "user", "content": "hi"}]))
+            self.assertEqual("".join(deltas), "测试回答 [1]")
+            refs = [{"ref": 1, "eid": "e1", "time": "00:01", "text": "证据"}]
+            ls._prepare_task_question = lambda *a, **kw: (cfg, refs, [{"role": "user", "content": "hi"}])
+            events = list(ls.stream_task_question(Path("."), "video", {}, question="q", history=[]))
+            self.assertEqual(events[0]["type"], "delta")
+            self.assertEqual(events[-1]["type"], "done")
+            self.assertEqual(events[-1]["answer"], "测试回答 [1]")
+            self.assertEqual(events[-1]["citations"][0]["eid"], "e1")
+        finally:
+            ls.requests.post = orig_post
+            ls._prepare_task_question = orig_prepare
+            ls._call_llm_stream = orig_stream
+
 
 if __name__ == "__main__":
     unittest.main()

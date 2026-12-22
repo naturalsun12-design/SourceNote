@@ -136,6 +136,89 @@ def _call_chat(cfg: dict[str, Any], system_prompt: str, user_prompt: str, *, max
     ], max_tokens=max_tokens)
 
 
+def _call_llm_stream(
+    cfg: dict[str, Any],
+    messages: list[dict[str, str]],
+    *,
+    max_tokens: int = 1800,
+    temperature: float = 0.2,
+    should_stop: Callable[[], bool] | None = None,
+):
+    """Yield OpenAI-compatible SSE content deltas.
+
+    Retries only when the upstream fails before sending the first token,
+    so clients never see duplicate partial answers.
+    """
+    headers = {
+        "Authorization": f"Bearer {cfg['api_key']}",
+        "Content-Type": "application/json",
+    }
+    payload = {
+        "model": cfg.get("model") or DEFAULT_MODEL,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "stream": True,
+    }
+    last_exc: Exception | None = None
+    for attempt in range(2):
+        started = False
+        resp = None
+        try:
+            resp = requests.post(
+                _endpoint(cfg.get("base_url") or DEFAULT_BASE_URL),
+                headers=headers,
+                json=payload,
+                timeout=(10, DEFAULT_TIMEOUT),
+                stream=True,
+            )
+            if resp.status_code >= 400:
+                detail = ""
+                try:
+                    detail = str((resp.json() or {}).get("error") or "")[:200]
+                except Exception:
+                    detail = (resp.text or "")[:200]
+                raise RuntimeError(f"HTTP {resp.status_code} {detail}".strip())
+            for raw in resp.iter_lines(decode_unicode=True):
+                if should_stop and should_stop():
+                    break
+                if not raw:
+                    continue
+                line = raw.strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    obj = json.loads(data)
+                except Exception:
+                    continue
+                choices = obj.get("choices") or []
+                if not choices:
+                    continue
+                delta = ((choices[0] or {}).get("delta") or {}).get("content") or ""
+                if delta:
+                    started = True
+                    yield str(delta)
+            if not started and not (should_stop and should_stop()):
+                raise RuntimeError("接口返回空内容")
+            return
+        except Exception as exc:
+            last_exc = exc
+            if started:
+                raise RuntimeError(f"大模型流式输出中断：{last_exc}")
+            if attempt == 0:
+                continue
+        finally:
+            try:
+                if resp is not None:
+                    resp.close()
+            except Exception:
+                pass
+    raise RuntimeError(f"大模型接口调用失败：{last_exc}")
+
+
 def _load_records(archive_dir: Path, source_type: str) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     idx_file = archive_dir / "indexes" / "证据索引.jsonl"
@@ -624,11 +707,10 @@ def _history_messages(history: list[dict[str, Any]] | None, limit: int = 6) -> l
     return out
 
 
-def answer_task_question(
-    archive_dir: Path, source_type: str, context: dict[str, Any] | None = None,
-    question: str = "", history: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    """Answer a question using only this task's archived evidence (with [n] citations)."""
+def _prepare_task_question(
+    archive_dir: Path, source_type: str, context: dict[str, Any] | None,
+    question: str, history: list[dict[str, Any]] | None,
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, str]]]:
     cfg = llm_config()
     if not llm_ready():
         raise RuntimeError("未配置可用的大模型 API Key 或已停用")
@@ -654,6 +736,15 @@ def answer_task_question(
     messages = [{"role": "system", "content": system_prompt}]
     messages.extend(_history_messages(history))
     messages.append({"role": "user", "content": user_prompt})
+    return cfg, refs, messages
+
+
+def answer_task_question(
+    archive_dir: Path, source_type: str, context: dict[str, Any] | None = None,
+    question: str = "", history: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Answer a question using only this task's archived evidence (with [n] citations)."""
+    cfg, refs, messages = _prepare_task_question(archive_dir, source_type, context, question, history)
     res = _call_llm(cfg, messages, max_tokens=1800, temperature=0.2)
     answer = _clean_model_output(res.get("content") or "")
     valid_numbers = {r["ref"] for r in refs}
@@ -669,6 +760,39 @@ def answer_task_question(
         "cited_refs": sorted(cited),
         "model": res.get("model") or cfg.get("model") or DEFAULT_MODEL,
         "usage": res.get("usage") or {},
+    }
+
+
+def stream_task_question(
+    archive_dir: Path, source_type: str, context: dict[str, Any] | None = None,
+    question: str = "", history: list[dict[str, Any]] | None = None,
+    should_stop: Callable[[], bool] | None = None,
+):
+    """Yield SSE events for task QA: delta chunks followed by one done event."""
+    cfg, refs, messages = _prepare_task_question(archive_dir, source_type, context, question, history)
+    chunks: list[str] = []
+    for delta in _call_llm_stream(cfg, messages, max_tokens=1800, temperature=0.2, should_stop=should_stop):
+        chunks.append(delta)
+        yield {"type": "delta", "text": delta}
+    if should_stop and should_stop():
+        return
+    raw = "".join(chunks)
+    answer = _clean_model_output(raw)
+    valid_numbers = {r["ref"] for r in refs}
+    answer, cited = _validate_and_collect_refs(answer, valid_numbers)
+    answer = answer.strip() or "当前材料未提及，无法回答这个问题。"
+    by_ref = {r["ref"]: r for r in refs}
+    citations = [
+        {"ref": n, "eid": by_ref[n]["eid"], "time": by_ref[n].get("time") or "", "text": by_ref[n]["text"]}
+        for n in sorted(cited) if n in by_ref
+    ]
+    yield {
+        "type": "done",
+        "answer": answer,
+        "citations": citations,
+        "cited_refs": sorted(cited),
+        "model": cfg.get("model") or DEFAULT_MODEL,
+        "usage": {},
     }
 
 
