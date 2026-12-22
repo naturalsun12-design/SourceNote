@@ -128,6 +128,15 @@ def init_db() -> None:
                 created_at TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_chat_messages_task ON chat_messages(task_id, id);
+            CREATE TABLE IF NOT EXISTS task_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id TEXT NOT NULL,
+                ts TEXT NOT NULL,
+                text TEXT NOT NULL,
+                cls TEXT,
+                created_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_task_logs_task ON task_logs(task_id, id);
             CREATE TABLE IF NOT EXISTS user_prefs (
                 user_id INTEGER PRIMARY KEY,
                 note_options_json TEXT NOT NULL,
@@ -435,6 +444,12 @@ def disable_invite(code: str) -> bool:
 
 # ---------------- tasks persistence ----------------
 
+def _task_stored(t: dict[str, Any]) -> dict[str, Any]:
+    # Logs live in task_logs; keeping them out of the JSON blob prevents
+    # full-task rewrites from growing with every log line.
+    return {k: v for k, v in t.items() if k not in ("_cancel", "logs")}
+
+
 def save_all_tasks(tasks: list[dict[str, Any]]) -> None:
     rows = []
     now = now_text()
@@ -442,7 +457,7 @@ def save_all_tasks(tasks: list[dict[str, Any]]) -> None:
         tid = t.get("id")
         if not tid or tid == "T-20261220-001":
             continue
-        stored = {k: v for k, v in t.items() if k != "_cancel"}
+        stored = _task_stored(t)
         rows.append((tid, t.get("_userId"), json.dumps(stored, ensure_ascii=False), t.get("createdAt") or now, now))
     with _AUTH_LOCK, _db() as conn:
         # Upsert only; never DELETE the whole table (avoids resurrecting concurrently deleted tasks).
@@ -459,7 +474,7 @@ def save_task(t: dict[str, Any]) -> None:
     tid = t.get("id")
     if not tid or tid == "T-20261220-001":
         return
-    stored = {k: v for k, v in t.items() if k != "_cancel"}
+    stored = _task_stored(t)
     now = now_text()
     with _AUTH_LOCK, _db() as conn:
         conn.execute(
@@ -475,12 +490,63 @@ def delete_task_row(tid: str) -> None:
         try:
             conn.execute("DELETE FROM note_revisions WHERE task_id=?", (tid,))
             conn.execute("DELETE FROM chat_messages WHERE task_id=?", (tid,))
+            conn.execute("DELETE FROM task_logs WHERE task_id=?", (tid,))
         except Exception:
             pass
+
+
+def append_task_logs(tid: str, entries: list[dict[str, Any]]) -> None:
+    if not tid or not entries:
+        return
+    now = now_text()
+    rows = [
+        (
+            tid,
+            str(e.get("t") or ""),
+            str(e.get("text") or "")[:2000],
+            str(e.get("cls") or ""),
+            now,
+        )
+        for e in entries[-200:]
+        if isinstance(e, dict)
+    ]
+    if not rows:
+        return
+    with _AUTH_LOCK, _db() as conn:
+        conn.executemany(
+            "INSERT INTO task_logs(task_id,ts,text,cls,created_at) VALUES(?,?,?,?,?)",
+            rows,
+        )
+        # Keep only the latest 800 lines per task to bound DB growth.
+        conn.execute(
+            "DELETE FROM task_logs WHERE task_id=? AND id NOT IN "
+            "(SELECT id FROM task_logs WHERE task_id=? ORDER BY id DESC LIMIT 800)",
+            (tid, tid),
+        )
+        conn.commit()
+
+
+def get_task_logs(tid: str, limit: int = 600) -> list[dict[str, Any]]:
+    if not tid:
+        return []
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT ts,text,cls FROM task_logs WHERE task_id=? ORDER BY id DESC LIMIT ?",
+            (tid, int(limit)),
+        ).fetchall()
+    return [
+        {"t": r["ts"] or "", "text": r["text"] or "", "cls": r["cls"] or ""}
+        for r in reversed(rows)
+    ]
+
 
 def load_all_tasks() -> list[dict[str, Any]]:
     with _db() as conn:
         rows = conn.execute("SELECT id,user_id,data FROM tasks ORDER BY created_at DESC, id DESC").fetchall()
+        log_counts = {
+            r["task_id"]: int(r["c"])
+            for r in conn.execute("SELECT task_id, COUNT(*) AS c FROM task_logs GROUP BY task_id").fetchall()
+        }
     out: list[dict[str, Any]] = []
     for r in rows:
         try:
@@ -488,6 +554,21 @@ def load_all_tasks() -> list[dict[str, Any]]:
         except Exception:
             continue
         t["_userId"] = r["user_id"]
+        tid = t.get("id") or ""
+        # One-time backfill of legacy inline logs into task_logs.
+        legacy_logs = t.get("logs") if isinstance(t.get("logs"), list) else []
+        if tid and legacy_logs and log_counts.get(tid, 0) == 0:
+            try:
+                append_task_logs(tid, legacy_logs)
+            except Exception:
+                pass
+        if tid:
+            try:
+                stored_logs = get_task_logs(tid)
+                if stored_logs:
+                    t["logs"] = stored_logs
+            except Exception:
+                pass
         out.append(t)
     return out
 

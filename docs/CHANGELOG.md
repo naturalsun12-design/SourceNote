@@ -1,5 +1,13 @@
 # SourceNote 版本记录
 
+## v3.4.0（2026-12-22）
+
+- 任务队列分道：新增 `source_adapters.py` 来源适配器注册表，把来源到执行器/队列的映射从 `main.py` 的 if/elif 中拆出；CPU 队列（音频/视频转写、ffmpeg）与 IO 队列（网页/RSS/社区/书籍/LLM）相互独立，低内存（可用内存低于 550MB，可用 `WORKBENCH_IO_MIN_MEM_MB` 调整）时 IO 任务自动回退到 CPU 队列串行等待，避免和 Whisper 争抢内存导致 OOM；
+- 任务日志独立存储：新增 SQLite `task_logs` 表，`add_log` 改为批量追加日志行，不再为每条日志重写整条任务 JSON；任务 JSON 不再保存 `logs` 字段，启动时从 `task_logs` 读取最近 600 行并自动回填旧任务的内联日志，单任务最多保留 800 行；
+- AI 问答/改写检索增强：`llm_service._chat_evidence` 从纯均匀抽样改为「BM25 词项打分取相关证据块 + 均匀补齐全局覆盖」，支持中文二元切词与英文/数字词项，并保持证据块按原时间顺序排列，定位具体细节更准；
+- 说明：本轮先落地后端低风险部分；把 3800+ 行 `main.py` 全量拆为 APIRouter、前端迁移到 Vite/组件化、SSE 流式问答与 SQLite FTS5 索引属于后续迭代项，暂未在本版本改动，避免一次性大重构影响线上稳定；
+- 回归测试由 12 项扩充到 15 项（新增任务日志分表与任务 JSON 瘦身、适配器分道、BM25 细节召回测试），41 项全功能冒烟测试继续通过。
+
 ## v3.3.4（2026-12-22）
 
 - 敏感配置加密存储：新增零依赖 `secret_box.py`（HMAC-SHA256 流加密 + 认证校验），`llm_api_key` 与 `community_shared_cookie` 落库自动加密为 `enc:v1:...`，读取自动解密；旧明文配置首次保存自动迁移，密钥保存在 `secret.key`（0600，可用 `WORKBENCH_SECRET_KEY` 覆盖）；

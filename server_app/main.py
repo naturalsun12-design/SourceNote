@@ -48,6 +48,7 @@ import llm_service
 import note_options as note_opt
 import render_long_image
 import rss_service
+import source_adapters
 import video_service
 import url_utils
 
@@ -70,7 +71,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("workbench")
 
-APP_VERSION = "3.3.4"
+APP_VERSION = "3.4.0"
 
 
 def _resolve_note_options(raw: Any, source_type: str, uid: int | None = None) -> dict[str, Any]:
@@ -155,11 +156,36 @@ def _clean_url_input(raw: str, empty_msg: str = "请填写链接") -> str:
 app = FastAPI(title="AI 能力工作台", version=APP_VERSION)
 
 TASKS_LOCK = threading.RLock()
-RUN_LOCK = threading.Lock()
+# 双任务队列：CPU 队列（Whisper/ffmpeg）与 IO 队列（网页/RSS/LLM）彼此独立。
+CPU_LOCK = threading.Lock()
+IO_LOCK = threading.Lock()
+RUN_LOCK = CPU_LOCK  # 兼容旧引用
 NOTE_LOCK = threading.Lock()
 _active_procs: dict[str, subprocess.Popen] = {}
 _tasks: list[dict[str, Any]] = []
 _login_failures: dict[str, list[float]] = {}
+IO_LANE_MIN_MEM_MB = int(os.environ.get("WORKBENCH_IO_MIN_MEM_MB", "550"))
+
+
+def _mem_available_mb() -> int | None:
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="ascii", errors="ignore").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+    except Exception:
+        pass
+    return None
+
+
+def _lane_lock_for(task: dict[str, Any]) -> threading.Lock:
+    lane = source_adapters.lane_for(task)
+    if lane == "cpu":
+        return CPU_LOCK
+    avail = _mem_available_mb()
+    if avail is not None and avail < IO_LANE_MIN_MEM_MB:
+        # 内存吃紧时不与 Whisper 并行，退化为串行等待 CPU 队列。
+        return CPU_LOCK
+    return IO_LOCK
 
 
 class TaskCancelled(Exception):
@@ -433,9 +459,6 @@ def save_tasks_locked() -> None:
     auth.save_all_tasks(_tasks)
 
 
-_LOG_PERSIST_AT: dict[str, float] = {}
-
-
 def save_tasks() -> None:
     with TASKS_LOCK:
         save_tasks_locked()
@@ -453,23 +476,27 @@ def add_log(task: dict[str, Any], text: str, cls: str = "lg-info") -> None:
     text = str(text or "").strip()
     if not text:
         return
-    for line in text.splitlines()[-40:]:
-        line = line.strip()
-        if not line:
-            continue
-        if len(line) > 400:
-            line = line[:397] + "…"
-        with TASKS_LOCK:
-            logs = task.setdefault("logs", [])
-            logs.append({"t": datetime.now().strftime("%H:%M:%S"), "text": line, "cls": cls})
-            if len(logs) > 600:
-                del logs[: len(logs) - 600]
-            tid = str(task.get("id") or "")
-            now_mono = time.monotonic()
-            # Log lines are persisted at most every 1.5s; step/status changes still save immediately.
-            if tid and now_mono - _LOG_PERSIST_AT.get(tid, 0.0) >= 1.5:
-                auth.save_task(task)
-                _LOG_PERSIST_AT[tid] = now_mono
+    pending: list[dict[str, str]] = []
+    ts = datetime.now().strftime("%H:%M:%S")
+    with TASKS_LOCK:
+        logs = task.setdefault("logs", [])
+        for raw in text.splitlines()[-40:]:
+            line = raw.strip()
+            if not line:
+                continue
+            if len(line) > 400:
+                line = line[:397] + "…"
+            entry = {"t": ts, "text": line, "cls": cls}
+            logs.append(entry)
+            pending.append(entry)
+        if len(logs) > 600:
+            del logs[: len(logs) - 600]
+        tid = str(task.get("id") or "")
+    if tid and pending:
+        try:
+            auth.append_task_logs(tid, pending)
+        except Exception:
+            pass
 
 
 def step_index(task: dict[str, Any], key: str) -> int:
@@ -703,8 +730,11 @@ def load_tasks() -> None:
         if t.get("status") == "running":
             t["status"] = "failed"
             t["error"] = "服务重启导致任务中断，请重新运行"
-            t.setdefault("logs", []).append({"t": datetime.now().strftime("%H:%M:%S"), "text": "服务重启：任务中断", "cls": "lg-error"})
+            entry = {"t": datetime.now().strftime("%H:%M:%S"), "text": "服务重启：任务中断", "cls": "lg-error"}
+            t.setdefault("logs", []).append(entry)
             try:
+                if t.get("id"):
+                    auth.append_task_logs(str(t["id"]), [entry])
                 auth.save_task(t)
             except Exception:
                 pass
@@ -1800,7 +1830,7 @@ def run_task_worker(task_id: str) -> None:
                 save_tasks_locked()
                 return
         add_log(task, "任务已创建，等待执行队列…")
-        with RUN_LOCK:
+        with _lane_lock_for(task):
             task = find_task(task_id)
             if not task:
                 return
@@ -1809,24 +1839,13 @@ def run_task_worker(task_id: str) -> None:
                 task["finishedAt"] = now_text()
                 save_tasks()
                 return
-            add_log(task, "开始执行")
+            adapter = source_adapters.adapter_for(task)
+            add_log(task, f"开始执行（队列：{adapter.get('lane', 'io')}）")
             try:
-                if task.get("_seedFastPath"):
-                    run_seed_task(task, archive_dir, out_dir, work_dir)
-                elif task.get("_pipeline") == "audio":
-                    run_audio_task(task, archive_dir, out_dir, work_dir)
-                elif task.get("_pipeline") == "article":
-                    run_article_task(task, archive_dir, out_dir, work_dir)
-                elif task.get("_pipeline") == "video-source":
-                    run_video_source_task(task, archive_dir, out_dir, work_dir)
-                elif task.get("_pipeline") == "book":
-                    run_book_task(task, archive_dir, out_dir, work_dir)
-                elif task.get("_pipeline") == "rss":
-                    run_rss_task(task, archive_dir, out_dir, work_dir)
-                elif task.get("_pipeline") == "community":
-                    run_community_task(task, archive_dir, out_dir, work_dir)
-                else:
-                    run_real_task(task, archive_dir, out_dir, work_dir)
+                runner = globals().get(adapter["runner"])
+                if not callable(runner):
+                    raise RuntimeError(f"未注册的来源执行器：{adapter['runner']}")
+                runner(task, archive_dir, out_dir, work_dir)
                 with TASKS_LOCK:
                     if task.get("_cancel"):
                         task["status"] = "cancelled"

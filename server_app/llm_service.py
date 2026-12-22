@@ -7,6 +7,7 @@ returned to clients or written to logs.
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any, Callable
@@ -519,8 +520,70 @@ def note_options_mod_apply_budget(budget: dict[str, Any], opts: dict[str, Any]) 
     return note_opt.apply_to_budget(budget, opts)
 
 
-def _chat_evidence(records: list[dict[str, Any]], max_blocks: int = 65, max_chars: int = 21000) -> tuple[list[dict[str, Any]], list[str]]:
-    selected = _sample_evenly(records, max_blocks)
+def _query_terms(text: str) -> list[str]:
+    q = (text or "").lower()
+    terms: set[str] = set(re.findall(r"[a-z0-9_]{2,}", q))
+    for seg in re.findall(r"[\u4e00-\u9fff]+", q):
+        if len(seg) == 1:
+            terms.add(seg)
+        else:
+            terms.update(seg[i:i + 2] for i in range(len(seg) - 1))
+    return list(terms)
+
+
+def _select_chat_records(
+    records: list[dict[str, Any]], query: str, max_blocks: int,
+) -> list[dict[str, Any]]:
+    """Lexical BM25-style retrieval + chronological context fill.
+
+    Replaces pure even sampling so questions about a specific timestamp or
+    detail can actually reach the relevant evidence blocks.
+    """
+    if len(records) <= max_blocks:
+        return list(records)
+    terms = _query_terms(query)
+    if not terms:
+        return _sample_evenly(records, max_blocks)
+    docs = [re.sub(r"\s+", " ", str(r.get("_text") or "")).lower() for r in records]
+    n = len(docs)
+    avgdl = max(1.0, sum(len(d) for d in docs) / n)
+    df: dict[str, int] = {}
+    for term in terms:
+        df[term] = sum(1 for d in docs if term in d)
+    k1, b = 1.2, 0.65
+    scored: list[tuple[float, int]] = []
+    for i, doc in enumerate(docs):
+        dl = max(1, len(doc))
+        score = 0.0
+        for term in terms:
+            tf = doc.count(term)
+            if not tf:
+                continue
+            idf = math.log(1.0 + (n - df[term] + 0.5) / (df[term] + 0.5))
+            score += idf * (tf * (k1 + 1.0)) / (tf + k1 * (1.0 - b + b * dl / avgdl))
+        if score > 0:
+            scored.append((score, i))
+    if not scored:
+        return _sample_evenly(records, max_blocks)
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    hits = min(len(scored), max(1, int(max_blocks * 0.72)))
+    picked = {i for _, i in scored[:hits]}
+    # Fill the rest with evenly spaced blocks so global context is kept.
+    rest_quota = max_blocks - len(picked)
+    if rest_quota > 0:
+        remaining_idx = [i for i in range(n) if i not in picked]
+        if remaining_idx:
+            step = max(1.0, len(remaining_idx) / float(rest_quota))
+            for j in range(rest_quota):
+                idx = remaining_idx[min(len(remaining_idx) - 1, int(j * step))]
+                picked.add(idx)
+    return [records[i] for i in sorted(picked)[:max_blocks]]
+
+
+def _chat_evidence(
+    records: list[dict[str, Any]], max_blocks: int = 65, max_chars: int = 21000, query: str = "",
+) -> tuple[list[dict[str, Any]], list[str]]:
+    selected = _select_chat_records(records, query, max_blocks)
     per_block = max(240, min(650, max_chars // max(1, len(selected))))
     refs: list[dict[str, Any]] = []
     lines: list[str] = []
@@ -572,7 +635,7 @@ def answer_task_question(
     records = _load_records(archive_dir, source_type)
     if not records:
         raise RuntimeError("当前任务没有可检索的证据材料")
-    refs, lines = _chat_evidence(records)
+    refs, lines = _chat_evidence(records, query=question)
     system_prompt = (
         "你是 SourceNote（知源工作台）的任务内学习助手。请只依据<证据>回答用户关于这份材料的问题。\n"
         "硬性规则：\n"
@@ -634,7 +697,7 @@ def rewrite_task_note(
     records = _load_records(archive_dir, source_type)
     if not records:
         raise RuntimeError("当前任务没有可检索的证据材料")
-    refs, lines = _chat_evidence(records, max_blocks=60, max_chars=19000)
+    refs, lines = _chat_evidence(records, max_blocks=60, max_chars=19000, query=instruction)
     old_map = _old_ref_mapping(current_note, refs)
     note_body = re.sub(r"(?m)^\s*\[\d{1,3}\]:.*$\n?", "", current_note or "").strip()
     if len(note_body) > 14000:

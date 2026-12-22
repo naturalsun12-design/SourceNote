@@ -3,7 +3,7 @@
 > 把多源内容，变成可追溯、可验收的学习笔记。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-v3.3.0-blue.svg)](docs/CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v3.4.0-blue.svg)](docs/CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688.svg)](https://fastapi.tiangolo.com/)
 
@@ -78,7 +78,7 @@ python3 -m uvicorn main:app --host 127.0.0.1 --port 8765
 
 - [架构与 API 说明](docs/ARCHITECTURE.md)：核心流程、后端模块、插件机制、API 概览与已知限制
 - [部署与开发指南](docs/DEPLOYMENT.md)：本地运行、构建、通用服务器部署与环境变量
-- [版本记录](docs/CHANGELOG.md)：v3.3.2 及历史版本更新
+- [版本记录](docs/CHANGELOG.md)：v3.4.0 及历史版本更新
 
 ## 参考项目与致谢
 

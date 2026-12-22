@@ -173,5 +173,45 @@ class SafeRedirectTest(unittest.TestCase):
             vs.content.validate_public_url = orig_validate
 
 
+class TaskRuntimeV340Test(unittest.TestCase):
+    def test_task_logs_table_roundtrip_and_slim_task_json(self):
+        import auth_db as auth
+        import json as _json
+        auth.init_db()
+        tid = "T-TEST-LOGS-V340"
+        auth.delete_task_row(tid)
+        entries = [{"t": "12:00:01", "text": "第一行", "cls": "lg-info"}, {"t": "12:00:02", "text": "第二行", "cls": "lg-info"}]
+        auth.append_task_logs(tid, entries)
+        got = auth.get_task_logs(tid)
+        self.assertEqual([x["text"] for x in got], ["第一行", "第二行"])
+        auth.save_task({"id": tid, "_userId": 1, "status": "done", "logs": entries, "_cancel": True})
+        with auth._db() as conn:
+            row = conn.execute("SELECT data FROM tasks WHERE id=?", (tid,)).fetchone()
+        stored = _json.loads(row["data"])
+        self.assertNotIn("logs", stored)
+        self.assertNotIn("_cancel", stored)
+        auth.delete_task_row(tid)
+        self.assertEqual(auth.get_task_logs(tid), [])
+
+    def test_source_adapter_lanes(self):
+        import source_adapters as sa
+        self.assertEqual(sa.lane_for({"_pipeline": "audio"}), "cpu")
+        self.assertEqual(sa.lane_for({"_pipeline": "video-source"}), "cpu")
+        self.assertEqual(sa.lane_for({"_pipeline": "article"}), "io")
+        self.assertEqual(sa.lane_for({"_seedFastPath": True}), "io")
+        self.assertEqual(sa.adapter_for({"_pipeline": "unknown"})["runner"], "run_real_task")
+
+    def test_lexical_chat_retrieval_finds_specific_detail(self):
+        import llm_service as ls
+        records = [
+            {"_eid": f"e{i}", "_text": ("普通内容 " * 20) + (f"第{i}段")}
+            for i in range(200)
+        ]
+        records[137]["_text"] += " 量子纠缠实验在低温光学平台完成"
+        selected = ls._select_chat_records(records, "量子纠缠实验", 20)
+        self.assertEqual(len(selected), 20)
+        self.assertIn("e137", [x["_eid"] for x in selected])
+
+
 if __name__ == "__main__":
     unittest.main()
