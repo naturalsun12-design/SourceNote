@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SourceNote · 知源工作台 — 每条结论都能回到原文的学习笔记</title>
+<meta name="description" content="SourceNote 把视频、播客、文章和电子书变成带证据编号的结构化学习笔记，每条结论都能回到原句或时间戳。">
+<style>
+  :root {
+    --bg: #07111f;
+    --bg-soft: #0c1a2f;
+    --panel: rgba(17, 34, 58, 0.78);
+    --panel-solid: #10233c;
+    --line: rgba(133, 174, 224, 0.18);
+    --text: #eef5ff;
+    --muted: #9db0c8;
+    --muted-2: #7890ac;
+    --cyan: #4cc3ff;
+    --blue: #3b82f6;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --radius: 18px;
+    --shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+    --max: 1180px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    color: var(--text);
+    background:
+      radial-gradient(900px 520px at 8% -8%, rgba(56, 189, 248, 0.17), transparent 60%),
+      radial-gradient(760px 500px at 96% 18%, rgba(37, 99, 235, 0.16), transparent 62%),
+      var(--bg);
+    font-family: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; }
+  .wrap { width: min(var(--max), calc(100% - 40px)); margin: 0 auto; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12px; letter-spacing: .09em; text-transform: uppercase;
+    color: #8ed6ff; background: rgba(56, 189, 248, 0.09);
+    border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 999px;
+    padding: 5px 11px; font-weight: 700;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 12px var(--green); display: inline-block; }
+
+  /* Header */
+  header {
+    position: sticky; top: 0; z-index: 30;
+    background: rgba(7, 17, 31, 0.78);
+    border-bottom: 1px solid var(--line);
+    backdrop-filter: blur(14px);
+  }
+  .nav { height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+  .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; letter-spacing: -.2px; }
+  .logo {
+    width: 36px; height: 36px; border-radius: 11px;
+    display: grid; place-items: center;
+    background: linear-gradient(135deg, #38bdf8, #2563eb);
+    box-shadow: 0 8px 24px rgba(37, 99, 235, .4);
+    color: white; font-size: 20px;
+  }
+  .brand small { display: block; color: var(--muted-2); font-size: 10px; font-weight: 600; letter-spacing: .13em; }
+  .nav-links { display: flex; align-items: center; gap: 22px; color: var(--muted); font-size: 14px; }
+  .nav-links a:hover { color: white; }
+  .nav-cta {
+    padding: 8px 14px; border: 1px solid rgba(148, 197, 255, .28); border-radius: 10px;
+    color: white !important; background: rgba(59, 130, 246, .14);
+  }
+  @media (max-width: 780px) { .nav-links { display: none; } }
+
+  /* Hero */
+  .hero { padding: 74px 0 54px; display: grid; grid-template-columns: 1.02fr .98fr; gap: 46px; align-items: center; }
+  .hero h1 { font-size: clamp(38px, 5vw, 62px); line-height: 1.13; margin: 18px 0 18px; letter-spacing: -1.5px; }
+  .hero h1 span { color: var(--cyan); }
+  .hero p.lead { font-size: 18px; color: #b7c8dc; max-width: 610px; margin: 0 0 28px; }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 12px 18px; border-radius: 12px; font-weight: 700; font-size: 15px;
+    border: 1px solid transparent; cursor: pointer; transition: transform .18s ease, background .18s ease;
+  }
+  .btn:hover { transform: translateY(-1px); }
+  .btn-primary { color: #05101e; background: linear-gradient(135deg, #67d4ff, #3b82f6); box-shadow: 0 12px 34px rgba(59, 130, 246, .34); }
+  .btn-ghost { color: var(--text); border-color: var(--line); background: rgba(15, 32, 54, .65); }
+  .hero-points { display: flex; flex-wrap: wrap; gap: 10px 20px; color: var(--muted); font-size: 13px; }
+  .hero-points span { display: inline-flex; align-items: center; gap: 7px; }
+  .check { color: var(--green); font-weight: 800; }
+
+  .preview-wrap { position: relative; }
+  .browser {
+    border: 1px solid rgba(133, 174, 224, .28); border-radius: 18px; overflow: hidden;
+    background: #0d1c31; box-shadow: var(--shadow); transform: perspective(1200px) rotateY(-2deg);
+  }
+  .browser-bar { height: 38px; display: flex; align-items: center; gap: 7px; padding: 0 14px; border-bottom: 1px solid var(--line); background: #0a1729; }
+  .browser-bar i { width: 9px; height: 9px; border-radius: 50%; background: #31465f; display: block; }
+  .browser-url { margin-left: 8px; color: var(--muted-2); font-size: 11px; }
+  .browser img { width: 100%; display: block; }
+  .float-card {
+    position: absolute; right: -10px; bottom: -24px; width: 250px; padding: 14px 16px;
+    border-radius: 14px; border: 1px solid rgba(96, 165, 250, .36);
+    background: rgba(10, 24, 43, .94); box-shadow: var(--shadow); font-size: 12px;
+  }
+  .float-card b { color: #8ddcff; display: block; margin-bottom: 4px; }
+  .float-card p { margin: 0; color: var(--muted); }
+  @media (max-width: 920px) {
+    .hero { grid-template-columns: 1fr; padding-top: 48px; }
+    .browser { transform: none; }
+    .float-card { display: none; }
+  }
+
+  /* Sections */
+  section { padding: 58px 0; }
+  .section-head { margin-bottom: 28px; }
+  .section-head h2 { font-size: clamp(27px, 3.2vw, 38px); margin: 12px 0 8px; letter-spacing: -.7px; }
+  .section-head p { color: var(--muted); margin: 0; max-width: 680px; }
+
+  .problem-table { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .problem-table > div { padding: 20px 22px; border-bottom: 1px solid var(--line); }
+  .problem-table > div:nth-last-child(-n+2) { border-bottom: 0; }
+  .problem-table .left { color: var(--muted); border-right: 1px solid var(--line); }
+  .problem-table .right { background: rgba(56, 189, 248, .04); }
+  .problem-table b { display: block; color: #87dcff; margin-bottom: 2px; }
+  @media (max-width: 720px) { .problem-table { grid-template-columns: 1fr; } .problem-table .left { border-right: 0; } }
+
+  /* Interactive demo */
+  .demo-shell {
+    border: 1px solid var(--line); border-radius: 22px; overflow: hidden;
+    background: linear-gradient(180deg, rgba(16, 35, 60, .92), rgba(9, 22, 39, .96));
+    box-shadow: var(--shadow);
+  }
+  .demo-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 15px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .demo-label { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+  .tag { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .tag-offline { color: #ffe3a3; background: rgba(251, 191, 36, .11); border: 1px solid rgba(251, 191, 36, .28); }
+  .demo-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .demo-tab {
+    border: 1px solid var(--line); background: rgba(8, 20, 36, .55); color: var(--muted);
+    padding: 7px 12px; border-radius: 9px; font-size: 13px; cursor: pointer;
+  }
+  .demo-tab.active { color: white; border-color: rgba(76, 195, 255, .55); background: rgba(56, 189, 248, .15); }
+  .demo-body { display: grid; grid-template-columns: .92fr 1.08fr; min-height: 520px; }
+  .note-pane, .evidence-pane { padding: 22px; }
+  .note-pane { border-right: 1px solid var(--line); }
+  .source-chip { display: inline-flex; align-items: center; gap: 8px; color: var(--cyan); font-size: 12px; font-weight: 700; margin-bottom: 10px; }
+  .note-title { margin: 0 0 6px; font-size: 22px; line-height: 1.35; }
+  .note-meta { color: var(--muted-2); font-size: 12px; margin-bottom: 18px; }
+  .note-section { margin-top: 17px; }
+  .note-section h4 { margin: 0 0 8px; color: #cfe6ff; font-size: 14px; display: flex; align-items: center; gap: 7px; }
+  .note-section h4::before { content: ""; width: 3px; height: 14px; border-radius: 2px; background: var(--cyan); display: inline-block; }
+  .note-section p, .note-section li { color: #c0d0e3; font-size: 13.5px; margin: 0 0 8px; }
+  .note-section ul { margin: 0; padding-left: 18px; }
+  .cite {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 22px; height: 20px; padding: 0 5px; margin: 0 2px;
+    border-radius: 6px; border: 1px solid rgba(76, 195, 255, .36);
+    background: rgba(56, 189, 248, .12); color: #7dd8ff;
+    font-size: 11px; font-weight: 800; cursor: pointer; vertical-align: 1px;
+  }
+  .cite:hover, .cite.active { background: var(--cyan); color: #06111f; border-color: var(--cyan); }
+  .note-actions { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 22px; padding-top: 16px; border-top: 1px dashed var(--line); }
+  .mini-btn { border: 1px solid var(--line); background: rgba(7, 18, 33, .55); color: #c8d9ec; padding: 8px 11px; border-radius: 9px; font-size: 12px; cursor: pointer; }
+  .mini-btn:hover { border-color: rgba(76, 195, 255, .45); color: white; }
+  .mini-btn-primary { background: rgba(56, 189, 248, .15); border-color: rgba(76, 195, 255, .45); color: #bdeaff; }
+
+  .evidence-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+  .evidence-head h3 { margin: 0; font-size: 16px; }
+  .evidence-count { color: var(--muted-2); font-size: 12px; }
+  .evidence-box {
+    border: 1px solid rgba(76, 195, 255, .3); border-radius: 14px;
+    background: rgba(6, 17, 31, .62); padding: 17px; min-height: 166px;
+  }
+  .evidence-loc { color: #8ddcff; font-weight: 700; font-size: 12px; margin-bottom: 8px; }
+  .evidence-quote { font-size: 14px; color: #d9e7f7; margin: 0 0 14px; }
+  .evidence-note { border-top: 1px solid var(--line); padding-top: 11px; color: var(--muted); font-size: 12px; }
+  .evidence-list { display: grid; gap: 9px; margin-top: 14px; max-height: 260px; overflow: auto; padding-right: 2px; }
+  .evidence-item {
+    text-align: left; border: 1px solid var(--line); border-radius: 10px;
+    background: rgba(13, 30, 52, .55); color: var(--muted); padding: 10px 12px;
+    font-size: 12px; cursor: pointer; display: flex; gap: 10px; align-items: flex-start;
+  }
+  .evidence-item:hover, .evidence-item.active { border-color: rgba(76, 195, 255, .55); background: rgba(56, 189, 248, .09); color: #dcecff; }
+  .evidence-item b { color: #7dd8ff; flex: 0 0 auto; }
+  @media (max-width: 880px) {
+    .demo-body { grid-template-columns: 1fr; }
+    .note-pane { border-right: 0; border-bottom: 1px solid var(--line); }
+  }
+
+  /* Feature cards */
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; }
+  .card {
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 21px;
+    background: var(--panel);
+  }
+  .card .ico { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 11px; background: rgba(56, 189, 248, .11); color: #7dd8ff; margin-bottom: 12px; font-size: 18px; }
+  .card h3 { margin: 0 0 7px; font-size: 16px; }
+  .card p { margin: 0; color: var(--muted); font-size: 13.5px; }
+  @media (max-width: 900px) { .cards { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 600px) { .cards { grid-template-columns: 1fr; } }
+
+  /* Sources */
+  .sources { display: flex; flex-wrap: wrap; gap: 10px; }
+  .source-pill { border: 1px solid var(--line); background: rgba(15, 32, 54, .62); padding: 9px 13px; border-radius: 11px; color: #c9dbef; font-size: 13px; }
+  .source-pill span { color: var(--muted-2); margin-left: 6px; font-size: 11px; }
+
+  /* Compare */
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+  .compare > div { border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; background: var(--panel); }
+  .compare h3 { margin: 0 0 12px; font-size: 17px; }
+  .compare ul { margin: 0; padding-left: 19px; color: var(--muted); font-size: 14px; }
+  .compare li { margin: 8px 0; }
+  .compare .better { border-color: rgba(76, 195, 255, .36); background: linear-gradient(145deg, rgba(56, 189, 248, .09), rgba(16, 35, 60, .72)); }
+  .compare .better h3 { color: #92e0ff; }
+  @media (max-width: 720px) { .compare { grid-template-columns: 1fr; } }
+
+  /* CTA / Footer */
+  .cta {
+    margin: 26px 0 46px; padding: 36px 30px; border-radius: 22px;
+    border: 1px solid rgba(76, 195, 255, .28);
+    background: linear-gradient(135deg, rgba(56, 189, 248, .13), rgba(37, 99, 235, .08));
+    display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap;
+  }
+  .cta h2 { margin: 0 0 6px; font-size: 25px; }
+  .cta p { margin: 0; color: var(--muted); font-size: 14px; }
+  footer { border-top: 1px solid var(--line); padding: 24px 0 34px; color: var(--muted-2); font-size: 12px; }
+  .footer-row { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+  footer a { color: var(--muted); }
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 18px);
+    opacity: 0; pointer-events: none; transition: .25s ease;
+    background: #17314f; color: #e8f4ff; border: 1px solid rgba(76, 195, 255, .4);
+    padding: 10px 16px; border-radius: 10px; font-size: 13px; z-index: 60;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#top">
+      <span class="logo">✦</span>
+      <span>SourceNote · 知源工作台<small>EVIDENCE-FIRST AI NOTES</small></span>
+    </a>
+    <nav class="nav-links">
+      <a href="#demo">静态演示</a>
+      <a href="#features">核心能力</a>
+      <a href="#sources">支持来源</a>
+      <a href="#compare">为什么不同</a>
+      <a class="nav-cta" href="https://github.com/naturalsun12-design/SourceNote" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <div class="wrap hero">
+    <div>
+      <span class="eyebrow"><span class="dot"></span> 开源 · 证据化 AI 学习笔记</span>
+      <h1>每条结论，<br>都能<span>回到原文</span></h1>
+      <p class="lead">输入一条视频、播客或长文，得到带证据编号的结构化学习笔记。先看结论，再点回原句或时间戳，不用把整条内容从头到尾再看一遍。</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#demo">立即体验静态演示 →</a>
+        <a class="btn btn-ghost" href="https://github.com/naturalsun12-design/SourceNote" target="_blank" rel="noopener">查看 GitHub 源码</a>
+        <a class="btn btn-ghost" href="http://101.34.82.94/" target="_blank" rel="noopener">真实实例（邀请制）</a>
+      </div>
+      <div class="hero-points">
+        <span><i class="check">✓</i> 视频 / 播客 / 长文 / 电子书</span>
+        <span><i class="check">✓</i> 证据可回查时间戳</span>
+        <span><i class="check">✓</i> Markdown / 长图 / ZIP 导出</span>
+      </div>
+    </div>
+    <div class="preview-wrap">
+      <div class="browser">
+        <div class="browser-bar">
+          <i></i><i></i><i></i>
+          <span class="browser-url">SourceNote — 任务结果与证据化笔记</span>
+        </div>
+        <img src="screenshots/workbench-result.png" alt="SourceNote 任务结果页与证据化学习笔记截图">
+      </div>
+      <div class="float-card">
+        <b>点击 [1] 即可回查</b>
+        <p>右侧证据面板会定位到原句或时间戳，判断结论有没有根据。</p>
+      </div>
+    </div>
+  </div>
+
+  <section>
+    <div class="wrap">
+      <div class="section-head">
+        <span class="eyebrow">30 秒看懂</span>
+        <h2>它解决的不是“总结一下”，而是“我凭什么信这句话”</h2>
+        <p>普通 AI 摘要给你一段看起来很顺的文字；SourceNote 给每条核心结论附上可回查的证据编号。</p>
+      </div>
+      <div class="problem-table">
+        <div class="left">一条 40 分钟的视频或长文，没时间从头看到尾</div>
+        <div class="right"><b>先看结构化笔记</b>概览、核心观点、金句与行动清单，决定是否值得精读。</div>
+        <div class="left">结论看起来不错，但不知道从原文哪里来</div>
+        <div class="right"><b>证据编号回查</b>点击 <code>[1]</code> 定位原句 / 时间戳，核对上下文。</div>
+        <div class="left">笔记看完就忘，散落在各个平台</div>
+        <div class="right"><b>可调笔记 + 多格式导出</b>输出方向、深度、章节可调，支持 Markdown / 长图 / ZIP。</div>
+        <div class="left">不确定 AI 生成的内容能不能用</div>
+        <div class="right"><b>自动验收</b>检查字数、压缩比、证据覆盖率、章节完整度，支持版本回滚。</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="demo">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="eyebrow">交互式静态演示</span>
+        <h2>不用登录，直接点一遍证据阅读器</h2>
+        <p>这是一个纯前端离线演示：示例数据来自真实任务结构，不调用后端，也不会抓取链接。点击笔记里的 <code>[1]</code>、<code>[2]</code> 或右侧证据条目查看效果。</p>
+      </div>
+
+      <div class="demo-shell">
+        <div class="demo-top">
+          <div class="demo-label">
+            <span class="dot"></span> 静态演示数据
+            <span class="tag tag-offline">GitHub Pages · 无后端</span>
+          </div>
+          <div class="demo-tabs" id="demoTabs">
+            <button class="demo-tab active" data-sample="0">B 站视频</button>
+            <button class="demo-tab" data-sample="1">公众号长文</button>
+            <button class="demo-tab" data-sample="2">播客音频</button>
+          </div>
+        </div>
+        <div class="demo-body">
+          <div class="note-pane">
+            <div class="source-chip" id="noteSource">● B 站视频 · 字幕提取</div>
+            <h3 class="note-title" id="noteTitle"></h3>
+            <div class="note-meta" id="noteMeta"></div>
+            <div id="noteContent"></div>
+            <div class="note-actions">
+              <button class="mini-btn mini-btn-primary" id="downloadMd">下载 Markdown 示例</button>
+              <button class="mini-btn" id="copyMd">复制笔记</button>
+            </div>
+          </div>
+          <div class="evidence-pane">
+            <div class="evidence-head">
+              <h3>证据原文</h3>
+              <span class="evidence-count" id="evidenceCount"></span>
+            </div>
+            <div class="evidence-box">
+              <div class="evidence-loc" id="evidenceLoc"></div>
+              <p class="evidence-quote" id="evidenceQuote"></p>
+              <div class="evidence-note" id="evidenceNote"></div>
+            </div>
+            <div class="evidence-list" id="evidenceList"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="eyebrow">核心能力</span>
+        <h2>从“内容收藏夹”到“可验收的学习结果”</h2>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <div class="ico">⌁</div>
+          <h3>统一分析入口</h3>
+          <p>粘贴任意支持的链接或平台分享文案，先预检来源，再自动路由到对应解析与笔记流程。</p>
+        </div>
+        <div class="card">
+          <div class="ico">✓</div>
+          <h3>证据溯源阅读器</h3>
+          <p>笔记与证据双栏对照，结论带编号，点击即可高亮并定位原文或时间戳。</p>
+        </div>
+        <div class="card">
+          <div class="ico">◧</div>
+          <h3>可调控笔记</h3>
+          <p>输出方向、深度、长度、必含 / 排除项与章节结构可调，支持复用证据重新生成与版本回滚。</p>
+        </div>
+        <div class="card">
+          <div class="ico">↧</div>
+          <h3>验收与导出</h3>
+          <p>自动检查字数、压缩比、证据覆盖率与章节完整度，输出 Markdown、图文长图和 ZIP。</p>
+        </div>
+        <div class="card">
+          <div class="ico">⚡</div>
+          <h3>多并发任务队列</h3>
+          <p>IO 与 CPU 队列分道，默认 IO 并发 3、CPU 并发 1，兼顾多用户效率与低内存稳定性。</p>
+        </div>
+        <div class="card">
+          <div class="ico">◉</div>
+          <h3>多用户与运营</h3>
+          <p>账号隔离、配额、邀请码、任务中心、环境自检与管理后台，适合小团队私有部署。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="sources">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="eyebrow">支持来源</span>
+        <h2>常见学习内容，统一进入同一套证据与笔记内核</h2>
+      </div>
+      <div class="sources">
+        <div class="source-pill">B 站视频 / 图文<span>字幕 · 关键帧</span></div>
+        <div class="source-pill">抖音 / 视频播客<span>链接或上传</span></div>
+        <div class="source-pill">网页 / 微信公众号<span>公开文章</span></div>
+        <div class="source-pill">录音文件<span>mp3 · m4a · wav</span></div>
+        <div class="source-pill">电子书<span>PDF · EPUB · TXT · MD</span></div>
+        <div class="source-pill">新闻资讯<span>RSS · Atom</span></div>
+        <div class="source-pill">问答社区<span>知乎 · 微博 · 小红书</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="compare">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="eyebrow">为什么不同</span>
+        <h2>不止是“帮你总结”，而是“帮你验收”</h2>
+      </div>
+      <div class="compare">
+        <div>
+          <h3>普通 AI 摘要</h3>
+          <ul>
+            <li>给一段结论，但很难知道依据在哪</li>
+            <li>生成完就结束，质量好坏靠感觉</li>
+            <li>想核对原话，需要自己回去拖进度条</li>
+            <li>输出格式固定，难以沉淀为学习资料</li>
+          </ul>
+        </div>
+        <div class="better">
+          <h3>SourceNote</h3>
+          <ul>
+            <li>核心观点带证据编号，点击可回查原文 / 时间戳</li>
+            <li>自动评分与证据覆盖率验收，支持重新生成与版本回滚</li>
+            <li>输出方向与章节结构可调，保留可核验出处</li>
+            <li>一键导出 Markdown、长图 PNG、字幕原文与 ZIP</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <div class="cta">
+      <div>
+        <h2>想体验真实解析？</h2>
+        <p>静态页只展示交互与数据形态；真实上传、转写与 AI 笔记需要部署后端服务。</p>
+      </div>
+      <div class="hero-actions" style="margin:0">
+        <a class="btn btn-primary" href="http://101.34.82.94/" target="_blank" rel="noopener">前往在线实例 →</a>
+        <a class="btn btn-ghost" href="https://github.com/naturalsun12-design/SourceNote#快速开始" target="_blank" rel="noopener">本地部署</a>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap footer-row">
+    <div>SourceNote · 知源工作台 · MIT License · 本页为纯静态 GitHub Pages 演示，不收集任何用户输入。</div>
+    <div><a href="https://github.com/naturalsun12-design/SourceNote" target="_blank" rel="noopener">GitHub 仓库</a> · <a href="https://github.com/naturalsun12-design/SourceNote/releases" target="_blank" rel="noopener">Release</a></div>
+  </div>
+</footer>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const samples = [
+  {
+    source: "● B 站视频 · 字幕提取",
+    title: "如何用费曼学习法真正学会一门课",
+    meta: "UP: 示例学习实验室 · 时长 18:42 · 证据 4 条 · 静态示例",
+    sections: [
+      { h: "内容概览", p: "这期视频用“学完后能否用自己的话讲给别人听”作为检验标准，拆解了费曼学习法的四个步骤，并指出多数人失败的原因不是不够努力，而是把“看懂了”误当成“学会了”。{{1}}" },
+      { h: "核心观点", list: [
+        "第一步：选一个知识点，在空白纸上写下你当前的理解，而不是先翻书。{{1}}",
+        "第二步：用 12 岁孩子能听懂的话复述，卡壳处就是知识缺口。{{2}}",
+        "第三步：只回看卡壳对应的原文，不要整章重读，避免重新陷入被动阅读。{{2}}{{3}}",
+        "第四步：把复述压缩成三句话，隔天再测一次，确认知识进入长期记忆。{{4}}"
+      ]},
+      { h: "行动清单", list: [
+        "今天选一个最模糊的概念，限时 10 分钟写下自己的解释。{{1}}",
+        "用手机录音复述给“假想的学生”，记录卡顿的位置。{{2}}",
+        "针对卡顿点回查原文，把补上的解释写回笔记。{{3}}"
+      ]}
+    ],
+    evidence: [
+      { loc: "02:14 · 字幕第 18 段", quote: "第一步不是反复看书，而是先拿一张白纸，把你现在对这个概念的理解写下来。写不出来的地方，就是你要解决的真正问题。", note: "对应笔记中的“空白纸写下当前理解”。" },
+      { loc: "05:38 · 字幕第 41 段", quote: "你要假设对面坐着一个十二岁的孩子。只要有一句话你讲得含糊，就说明这里还没有真正理解，而不是你表达不好。", note: "对应“用 12 岁孩子能听懂的话复述”。" },
+      { loc: "09:52 · 字幕第 73 段", quote: "卡住的时候只回到原文那一小段，不要从第一章重新读。重读整章会让你产生熟悉感，但熟悉不等于掌握。", note: "对应“只回看卡壳对应的原文”。" },
+      { loc: "15:26 · 字幕第 116 段", quote: "最后把解释压缩成三句话，第二天不看笔记再复述一次。你能稳定讲出来，才说明它真的进入长期记忆。", note: "对应“隔天再测一次”。" }
+    ]
+  },
+  {
+    source: "● 微信公众号 · 正文提取",
+    title: "为什么你读了很多文章，却记不住？",
+    meta: "来源: 公开文章示例 · 约 3,200 字 · 证据 4 条 · 静态示例",
+    sections: [
+      { h: "内容概览", p: "文章认为“读过”与“学会”之间缺少一个主动提取的步骤。作者把有效阅读拆成“带着问题读、读后合上写、只回查缺口”三个阶段。{{1}}" },
+      { h: "核心观点", list: [
+        "阅读前先写下一个具体问题，否则注意力会被文章的叙述节奏带走。{{1}}",
+        "读完后合上原文，用 5 分钟写出你能记住的 3 个要点。{{2}}",
+        "记不住的部分不要马上重读全文，只查与问题相关的段落。{{3}}",
+        "把新观点连接到已有经验，记忆才不会变成孤岛。{{4}}"
+      ]},
+      { h: "一句话总结", p: "阅读的产出不是“看完”，而是“合上以后还能说出什么”。{{2}}" }
+    ],
+    evidence: [
+      { loc: "正文第 3 段", quote: "没有问题的阅读，就像没有目的地的散步。你不是在寻找答案，只是在被动接收作者安排好的信息顺序。", note: "对应“带着问题读”。" },
+      { loc: "正文第 7 段", quote: "读完以后先合上文章，给自己五分钟写下还记得的三个要点。写不出来的部分，才是你真正需要回看的地方。", note: "对应“合上原文写 3 个要点”。" },
+      { loc: "正文第 11 段", quote: "不要因为一个概念模糊就把全文重读一遍。只回到与你的问题直接相关的段落，查完就继续往前走。", note: "对应“只回查缺口”。" },
+      { loc: "正文第 15 段", quote: "如果新知识不能和你已经做过的事情连起来，它很快就会变成收藏夹里一条孤立的记录。", note: "对应“连接到已有经验”。" }
+    ]
+  },
+  {
+    source: "● 播客音频 · 时间戳转写",
+    title: "AI 时代，自学者最该练的三种能力",
+    meta: "来源: 播客示例 · 时长 36:10 · 证据 4 条 · 静态示例",
+    sections: [
+      { h: "内容概览", p: "嘉宾认为 AI 降低了获取答案的成本，自学者更稀缺的能力变成：提出问题、验证答案、把知识变成作品。{{1}}" },
+      { h: "核心观点", list: [
+        "提问能力：把“想学什么”改写成可验证的具体问题。{{1}}",
+        "验证能力：要求 AI 给出处，并回到原始材料核对关键结论。{{2}}",
+        "输出能力：学完一个主题就做一个小作品，用作品暴露理解漏洞。{{3}}",
+        "三者形成循环：作品暴露问题，问题驱动下一轮学习。{{4}}"
+      ]},
+      { h: "金句", p: "“AI 可以帮你找答案，但不能替你决定什么问题值得问。”{{1}}" }
+    ],
+    evidence: [
+      { loc: "03:20 · 讲话人 A", quote: "过去最贵的是找到答案，现在答案很便宜。真正拉开差距的是，你能不能把一个模糊的兴趣变成一个具体、可验证的问题。", note: "对应“提问能力”。" },
+      { loc: "11:45 · 讲话人 B", quote: "我用 AI 给结论之前，都会先看它引用了什么。如果没有出处，就把它当作提示，而不是事实。", note: "对应“验证能力”。" },
+      { loc: "21:08 · 讲话人 A", quote: "每学完一个小主题，就逼自己交一个小作品：一页笔记、一段讲解或者一个脚本都可以。作品会告诉你哪里其实没懂。", note: "对应“输出能力”。" },
+      { loc: "30:34 · 讲话人 B", quote: "做作品时卡住的地方，就是你下一轮学习的问题清单。这样学习就不再是线性看书，而是一个不断闭环的过程。", note: "对应“三者形成循环”。" }
+    ]
+  }
+];
+
+let current = 0;
+let activeCite = 0;
+
+const $ = (id) => document.getElementById(id);
+
+function escapeHtml(text) {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function renderNote() {
+  const s = samples[current];
+  $("noteSource").textContent = s.source;
+  $("noteTitle").textContent = s.title;
+  $("noteMeta").textContent = s.meta;
+  $("evidenceCount").textContent = "共 " + s.evidence.length + " 条证据 · 点击可切换";
+
+  const html = s.sections.map((sec) => {
+    const body = sec.p
+      ? "<p>" + formatText(sec.p) + "</p>"
+      : "<ul>" + sec.list.map((item) => "<li>" + formatText(item) + "</li>").join("") + "</ul>";
+    return '<div class="note-section"><h4>' + escapeHtml(sec.h) + "</h4>" + body + "</div>";
+  }).join("");
+  $("noteContent").innerHTML = html;
+
+  const listHtml = s.evidence.map((ev, i) => {
+    return '<button class="evidence-item" data-ev="' + i + '" type="button">' +
+      '<b>[' + (i + 1) + ']</b><span>' + escapeHtml(ev.loc) + " · " + escapeHtml(ev.quote.slice(0, 34)) + "…</span></button>";
+  }).join("");
+  $("evidenceList").innerHTML = listHtml;
+
+  bindClicks();
+  setEvidence(Math.min(activeCite, s.evidence.length - 1));
+}
+
+function formatText(text) {
+  return escapeHtml(text).replace(/\{\{(\d+)\}\}/g, (_, n) => {
+    return '<button class="cite" type="button" data-cite="' + (Number(n) - 1) + '">[' + n + "]</button>";
+  }).replace(/\n/g, "<br>");
+}
+
+function setEvidence(index) {
+  activeCite = index;
+  const s = samples[current];
+  const ev = s.evidence[index];
+  if (!ev) return;
+  $("evidenceLoc").textContent = "证据 [" + (index + 1) + "] · " + ev.loc;
+  $("evidenceQuote").textContent = "“" + ev.quote + "”";
+  $("evidenceNote").textContent = ev.note;
+  document.querySelectorAll(".cite").forEach((el) => {
+    el.classList.toggle("active", Number(el.dataset.cite) === index);
+  });
+  document.querySelectorAll(".evidence-item").forEach((el, i) => {
+    el.classList.toggle("active", i === index);
+  });
+}
+
+function bindClicks() {
+  document.querySelectorAll(".cite").forEach((btn) => {
+    btn.addEventListener("click", () => setEvidence(Number(btn.dataset.cite)));
+  });
+  document.querySelectorAll(".evidence-item").forEach((btn) => {
+    btn.addEventListener("click", () => setEvidence(Number(btn.dataset.ev)));
+  });
+}
+
+function plainMarkdown() {
+  const s = samples[current];
+  const lines = ["# " + s.title, "", "> " + s.meta, ""];
+  s.sections.forEach((sec) => {
+    lines.push("## " + sec.h, "");
+    if (sec.p) {
+      lines.push(sec.p.replace(/\{\{(\d+)\}\}/g, "[$1]"), "");
+    } else {
+      sec.list.forEach((item) => lines.push("- " + item.replace(/\{\{(\d+)\}\}/g, "[$1]")));
+      lines.push("");
+    }
+  });
+  lines.push("## 证据", "");
+  s.evidence.forEach((ev, i) => {
+    lines.push("[" + (i + 1) + "] " + ev.loc + "：" + ev.quote);
+  });
+  lines.push("", "本示例由 SourceNote GitHub Pages 静态页生成，仅用于展示数据形态。");
+  return lines.join("\n");
+}
+
+function toast(message) {
+  const el = $("toast");
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => el.classList.remove("show"), 1800);
+}
+
+function downloadMarkdown() {
+  const s = samples[current];
+  const blob = new Blob([plainMarkdown()], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = s.title.replace(/[\\/:*?"<>|]/g, "") + "-示例笔记.md";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  toast("已生成 Markdown 示例");
+}
+
+async function copyMarkdown() {
+  const text = plainMarkdown();
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("已复制笔记示例");
+  } catch (e) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+    toast("已复制笔记示例");
+  }
+}
+
+document.querySelectorAll(".demo-tab").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    current = Number(tab.dataset.sample);
+    activeCite = 0;
+    document.querySelectorAll(".demo-tab").forEach((t) => t.classList.toggle("active", t === tab));
+    renderNote();
+  });
+});
+$("downloadMd").addEventListener("click", downloadMarkdown);
+$("copyMd").addEventListener("click", copyMarkdown);
+
+renderNote();
+</script>
+</body>
+</html>
