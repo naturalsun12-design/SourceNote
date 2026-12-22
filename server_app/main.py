@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import asyncio
 import json
 import logging
 import os
@@ -69,7 +70,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("workbench")
 
-APP_VERSION = "3.3.2"
+APP_VERSION = "3.3.3"
 
 
 def _resolve_note_options(raw: Any, source_type: str, uid: int | None = None) -> dict[str, Any]:
@@ -155,6 +156,7 @@ app = FastAPI(title="AI 能力工作台", version=APP_VERSION)
 
 TASKS_LOCK = threading.RLock()
 RUN_LOCK = threading.Lock()
+NOTE_LOCK = threading.Lock()
 _active_procs: dict[str, subprocess.Popen] = {}
 _tasks: list[dict[str, Any]] = []
 _login_failures: dict[str, list[float]] = {}
@@ -1990,19 +1992,53 @@ PUBLIC_API = {
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
+_TRUSTED_PROXIES = {
+    x.strip() for x in os.environ.get("WORKBENCH_TRUSTED_PROXIES", "127.0.0.1,::1").split(",") if x.strip()
+}
+
+
 def _client_ip(request: Request) -> str:
-    return (request.headers.get("x-real-ip") or (request.client.host if request.client else "") or "unknown").strip()
+    peer = (request.client.host if request.client else "") or "unknown"
+    # Only trust forwarding headers from a local/configured reverse proxy.
+    # External clients cannot bypass login rate limits by forging X-Real-IP.
+    if peer in _TRUSTED_PROXIES:
+        real = (request.headers.get("x-real-ip") or "").strip()
+        if real:
+            return real
+        xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        if xff:
+            return xff
+    return peer
 
 
 def _origin_ok(request: Request) -> bool:
-    origin = request.headers.get("origin")
-    if not origin:
-        return True
-    try:
-        from urllib.parse import urlparse
-        return urlparse(origin).netloc == (request.headers.get("host") or "")
-    except Exception:
+    if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
         return False
+    from urllib.parse import urlparse
+    host = request.headers.get("host") or ""
+    origin = request.headers.get("origin")
+    if origin:
+        try:
+            return urlparse(origin).netloc == host
+        except Exception:
+            return False
+    referer = request.headers.get("referer")
+    if referer:
+        try:
+            return urlparse(referer).netloc == host
+        except Exception:
+            return False
+    return True
+
+
+def _cookie_secure(request: Request) -> bool:
+    mode = os.environ.get("WORKBENCH_COOKIE_SECURE", "auto").strip().lower()
+    if mode in ("1", "true", "yes", "on"):
+        return True
+    if mode in ("0", "false", "no", "off"):
+        return False
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    return request.url.scheme == "https" or proto == "https"
 
 
 @app.middleware("http")
@@ -2019,12 +2055,13 @@ async def auth_middleware(request: Request, call_next):
     return await call_next(request)
 
 
-def _set_session_cookie(response: Response, token: str) -> None:
+def _set_session_cookie(response: Response, token: str, request: Request | None = None) -> None:
     response.set_cookie(
         key=auth.COOKIE_NAME,
         value=token,
         max_age=auth.SESSION_DAYS * 86400,
         httponly=True,
+        secure=_cookie_secure(request) if request is not None else False,
         samesite="lax",
         path="/",
     )
@@ -2113,7 +2150,7 @@ async def api_register(request: Request, response: Response):
         raise HTTPException(400, "密码长度需为 8–128 位")
     if len(invite) > 64:
         raise HTTPException(400, "邀请码格式不正确")
-    user, err = auth.create_user(username, password, invite)
+    user, err = await asyncio.to_thread(auth.create_user, username, password, invite)
     if err or not user:
         raise HTTPException(400, err or "注册失败")
     if user.get("role") == "admin":
@@ -2123,7 +2160,7 @@ async def api_register(request: Request, response: Response):
                     t["_userId"] = user["id"]
                     auth.save_task(t)
     token = auth.create_session(user["id"])
-    _set_session_cookie(response, token)
+    _set_session_cookie(response, token, request)
     return {"ok": True, "user": user}
 
 
@@ -2144,7 +2181,7 @@ async def api_login(request: Request, response: Response):
         _login_failures[key] = fails
         if len(fails) >= 5:
             raise HTTPException(429, "登录失败次数过多，请 10 分钟后再试")
-    user = auth.authenticate(username, password)
+    user = await asyncio.to_thread(auth.authenticate, username, password)
     if not user:
         with TASKS_LOCK:
             _login_failures.setdefault(key, []).append(now_ts)
@@ -2152,7 +2189,7 @@ async def api_login(request: Request, response: Response):
     with TASKS_LOCK:
         _login_failures.pop(key, None)
     token = auth.create_session(user["id"])
-    _set_session_cookie(response, token)
+    _set_session_cookie(response, token, request)
     return {"ok": True, "user": user}
 
 
@@ -2193,7 +2230,9 @@ async def api_change_password(request: Request):
     new = str((body or {}).get("new_password") or "")
     if len(new) < 8 or len(new) > 128:
         raise HTTPException(400, "新密码长度需为 8–128 位")
-    ok, err = auth.change_password(user["id"], old, new, current_token=request.cookies.get(auth.COOKIE_NAME))
+    ok, err = await asyncio.to_thread(
+        auth.change_password, user["id"], old, new, current_token=request.cookies.get(auth.COOKIE_NAME)
+    )
     if not ok:
         raise HTTPException(400, err or "修改失败")
     return {"ok": True}
@@ -2369,7 +2408,7 @@ async def api_admin_reset_password(user_id: int, request: Request):
     new = str((body or {}).get("new_password") or "")
     if len(new) < 8 or len(new) > 128:
         raise HTTPException(400, "新密码长度需为 8–128 位")
-    if not auth.admin_reset_password(user_id, new):
+    if not await asyncio.to_thread(auth.admin_reset_password, user_id, new):
         raise HTTPException(404, "用户不存在")
     return {"ok": True}
 
@@ -2829,16 +2868,22 @@ async def api_set_note_preferences(request: Request):
 @app.post("/api/tasks/{task_id}/note/regenerate")
 async def api_note_regenerate(task_id: str, request: Request):
     user = current_user(request)
-    task = _require_task_owner(task_id, user)
-    if not _archive_has_evidence(task):
-        raise HTTPException(400, "当前任务没有已归档证据，无法复用证据重新生成（请重新运行任务）")
-    if not llm_service.llm_ready():
-        raise HTTPException(400, "未配置可用的大模型 API Key，暂时无法重新生成")
     try:
         body = await request.json()
     except Exception:
         body = {}
     body = body if isinstance(body, dict) else {}
+    return await asyncio.to_thread(_note_regenerate_sync, task_id, user, body)
+
+
+def _note_regenerate_sync(task_id: str, user: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    task = _require_task_owner(task_id, user)
+    if task.get("status") in ("running", "queued"):
+        raise HTTPException(409, "任务仍在处理中，请等待完成后再重新生成笔记")
+    if not _archive_has_evidence(task):
+        raise HTTPException(400, "当前任务没有已归档证据，无法复用证据重新生成（请重新运行任务）")
+    if not llm_service.llm_ready():
+        raise HTTPException(400, "未配置可用的大模型 API Key，暂时无法重新生成")
     source_type = _task_source_type(task)
     if body.get("note_options") is not None:
         opts = _resolve_note_options(body.get("note_options"), source_type, int(user["id"]))
@@ -2847,7 +2892,7 @@ async def api_note_regenerate(task_id: str, request: Request):
     _rate_check(_REGEN_RATE, f"{user['id']}:{task_id}", 12, 3600, "该任务一小时内重新生成次数过多，请稍后再试")
     ctx = _task_context_for_note(task)
     log_fn = lambda t, cls="lg-info": add_log(task, t, cls)
-    with RUN_LOCK:
+    with NOTE_LOCK:
         old_note_path = Path(task.get("_notePath") or (Path(task["_outDir"]) / "学习笔记.md"))
         old_md = old_note_path.read_text(encoding="utf-8", errors="replace") if old_note_path.is_file() else ""
         old_opts_raw = task.get("note_options") or {}
@@ -2940,11 +2985,17 @@ def api_note_revisions(task_id: str, request: Request):
 @app.post("/api/tasks/{task_id}/note/revisions/{version}/restore")
 async def api_note_revision_restore(task_id: str, version: int, request: Request):
     user = current_user(request)
+    return await asyncio.to_thread(_note_revision_restore_sync, task_id, version, user)
+
+
+def _note_revision_restore_sync(task_id: str, version: int, user: dict[str, Any]) -> dict[str, Any]:
     task = _require_task_owner(task_id, user)
+    if task.get("status") in ("running", "queued"):
+        raise HTTPException(409, "任务仍在处理中，请等待完成后再恢复笔记版本")
     rev = auth.get_note_revision(task_id, version)
     if not rev:
         raise HTTPException(404, "笔记版本不存在")
-    with RUN_LOCK:
+    with NOTE_LOCK:
         md = rev.get("note_md") or ""
         if not md.strip():
             raise HTTPException(400, "该版本内容为空，无法恢复")
@@ -2980,11 +3031,18 @@ async def api_note_revision_restore(task_id: str, version: int, request: Request
 @app.post("/api/tasks/{task_id}/note/apply")
 async def api_note_apply(task_id: str, request: Request):
     user = current_user(request)
-    task = _require_task_owner(task_id, user)
     try:
         body = await request.json()
     except Exception:
         body = {}
+    body = body if isinstance(body, dict) else {}
+    return await asyncio.to_thread(_note_apply_sync, task_id, user, body)
+
+
+def _note_apply_sync(task_id: str, user: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    task = _require_task_owner(task_id, user)
+    if task.get("status") in ("running", "queued"):
+        raise HTTPException(409, "任务仍在处理中，请等待完成后再应用笔记修改")
     md = str((body or {}).get("markdown") or "").strip()
     if not md:
         raise HTTPException(400, "缺少要应用的笔记内容")
@@ -2992,7 +3050,7 @@ async def api_note_apply(task_id: str, request: Request):
         raise HTTPException(400, "笔记内容过长（超过 250000 字符）")
     if not re.search(r"\[\d{1,3}\]", md):
         raise HTTPException(400, "该修改稿缺少证据引用，不能直接应用")
-    with RUN_LOCK:
+    with NOTE_LOCK:
         source_type = _task_source_type(task)
         opts = note_opt.normalize(task.get("note_options") or {}, source_type)
         cleaned = content.cleanup_note_markdown(md, opts)
@@ -3020,16 +3078,20 @@ async def api_note_apply(task_id: str, request: Request):
 @app.post("/api/tasks/{task_id}/chat")
 async def api_task_chat(task_id: str, request: Request):
     user = current_user(request)
-    task = _require_task_owner(task_id, user)
-    if not _archive_has_evidence(task):
-        raise HTTPException(400, "当前任务没有已归档证据，无法进行问答")
-    if not llm_service.llm_ready():
-        raise HTTPException(400, "未配置可用的大模型 API Key，暂时无法使用 AI 问答")
     try:
         body = await request.json()
     except Exception:
         body = {}
     body = body if isinstance(body, dict) else {}
+    return await asyncio.to_thread(_task_chat_sync, task_id, user, body)
+
+
+def _task_chat_sync(task_id: str, user: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    task = _require_task_owner(task_id, user)
+    if not _archive_has_evidence(task):
+        raise HTTPException(400, "当前任务没有已归档证据，无法进行问答")
+    if not llm_service.llm_ready():
+        raise HTTPException(400, "未配置可用的大模型 API Key，暂时无法使用 AI 问答")
     message = str(body.get("message") or "").strip()
     if not message:
         raise HTTPException(400, "请输入问题或改写指令")
@@ -3282,7 +3344,7 @@ async def api_web_preflight(request: Request):
         body = {}
     url = _clean_url_input((body or {}).get("url") or "", "请填写文章链接")
     try:
-        return content.preflight_article(url)
+        return await asyncio.to_thread(content.preflight_article, url)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     except Exception as exc:
@@ -3301,7 +3363,7 @@ async def api_create_web_task(request: Request):
     pre = (body or {}).get("preflight")
     if not isinstance(pre, dict) or not pre.get("title"):
         try:
-            pre = content.preflight_article(url)
+            pre = await asyncio.to_thread(content.preflight_article, url)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
         except Exception as exc:
@@ -3416,7 +3478,7 @@ async def api_video_preflight(request: Request):
         body = {}
     url = _clean_url_input((body or {}).get("url") or "", "请填写视频 / 播客链接")
     try:
-        return video_service.preflight_video(url)
+        return await asyncio.to_thread(video_service.preflight_video, url)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     except Exception as exc:
@@ -3435,7 +3497,7 @@ async def api_create_video_task(request: Request):
     pre = (body or {}).get("preflight")
     if not isinstance(pre, dict) or not pre.get("title"):
         try:
-            pre = video_service.preflight_video(url)
+            pre = await asyncio.to_thread(video_service.preflight_video, url)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
         except Exception as exc:
@@ -3620,7 +3682,7 @@ async def api_rss_preflight(request: Request):
         body = {}
     url = _clean_url_input((body or {}).get("url") or "", "请填写 RSS / Atom 订阅源链接或新闻文章链接")
     try:
-        return rss_service.preflight_rss(url)
+        return await asyncio.to_thread(rss_service.preflight_rss, url)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     except Exception as exc:
@@ -3651,7 +3713,7 @@ async def api_create_rss_task(request: Request):
     pre = (body or {}).get("preflight")
     if not isinstance(pre, dict) or not pre.get("ok"):
         try:
-            pre = rss_service.preflight_rss(url)
+            pre = await asyncio.to_thread(rss_service.preflight_rss, url)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
         except Exception as exc:
@@ -3692,7 +3754,7 @@ async def api_community_preflight(request: Request):
     url = _clean_url_input((body or {}).get("url") or "", "请填写社区帖子链接")
     platform = str((body or {}).get("platform") or "auto").strip()
     try:
-        return community_service.preflight_community(url, platform)
+        return await asyncio.to_thread(community_service.preflight_community, url, platform)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     except Exception as exc:
@@ -3744,7 +3806,7 @@ async def api_create_community_task(request: Request):
             raise HTTPException(400, "请填写社区帖子链接，或粘贴正文后继续")
         pre = body.get("preflight")
         if not isinstance(pre, dict) or not pre.get("ok"):
-            pre = community_service.preflight_community(url, platform)
+            pre = await asyncio.to_thread(community_service.preflight_community, url, platform)
         if not pre.get("ok"):
             raise HTTPException(400, str(pre.get("error") or "自动抓取失败，请检查共享 Cookie 或粘贴正文后继续"))
     uid = int(user["id"])
@@ -3783,7 +3845,7 @@ async def api_preflight(request: Request):
         raise HTTPException(400, "请填写 B站链接或 BV 号")
     url = url_utils.extract_first_url(raw_url) or raw_url
     try:
-        return preflight_url(url)
+        return await asyncio.to_thread(preflight_url, url)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     except Exception as exc:
@@ -3809,8 +3871,10 @@ async def api_create_bili_task(request: Request):
     if subdir and not re.fullmatch(r"[\u4e00-\u9fa5A-Za-z0-9_-]{0,40}", subdir):
         raise HTTPException(400, "保存子目录名只允许中文、字母、数字、下划线与短横线")
     try:
-        src = normalize_source(url)
-        pre = (body or {}).get("preflight") or preflight_url(url)
+        src = await asyncio.to_thread(normalize_source, url)
+        pre = (body or {}).get("preflight")
+        if not pre:
+            pre = await asyncio.to_thread(preflight_url, url)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     except Exception as exc:

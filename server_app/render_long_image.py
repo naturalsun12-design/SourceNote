@@ -21,11 +21,18 @@ def esc(s: str) -> str:
     return html_lib.escape(str(s or ""), quote=True)
 
 
+def _safe_link(m):
+    label, url = m.group(1), html_lib.unescape(m.group(2)).strip()
+    if not re.match(r"^https?://", url, flags=re.I):
+        return label
+    return f'<a href="{esc(url)}" target="_blank" rel="noopener noreferrer">{label}</a>'
+
+
 def inline_md(s: str) -> str:
     s = esc(s)
     s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
     s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
-    s = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", lambda m: f'<a href="{m.group(2)}" target="_blank" rel="noopener">{m.group(1)}</a>', s)
+    s = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", _safe_link, s)
     s = re.sub(r"\[(\d+)\]", r'<sup class="ref">[\1]</sup>', s)
     return s
 

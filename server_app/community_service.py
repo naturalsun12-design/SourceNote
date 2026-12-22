@@ -32,6 +32,28 @@ PLATFORM_ALIASES = {
     "微信公众号": "wechat", "公众号": "wechat", "wechat": "wechat",
     "其他公开网页": "generic", "公开网页": "generic", "generic": "generic",
 }
+# Shared admin cookies may ONLY ever be attached to the platform's own domains.
+# Never trust the client-supplied platform field for cookie selection.
+PLATFORM_COOKIE_DOMAINS: dict[str, tuple[str, ...]] = {
+    "zhihu": ("zhihu.com",),
+    "weibo": ("weibo.com", "weibo.cn"),
+    "xiaohongshu": ("xiaohongshu.com", "xhslink.com"),
+    "wechat": ("mp.weixin.qq.com",),
+}
+
+
+def _host_matches(host: str, domains: tuple[str, ...]) -> bool:
+    host = (host or "").lower().strip(".")
+    if not host:
+        return False
+    return any(host == d or host.endswith("." + d) for d in domains)
+
+
+def _cookie_platform_for_host(host: str) -> str:
+    for platform, domains in PLATFORM_COOKIE_DOMAINS.items():
+        if _host_matches(host, domains):
+            return platform
+    return ""
 
 
 def normalize_platform(platform: str, url: str) -> str:
@@ -152,19 +174,27 @@ def _norm(s: str) -> str:
 
 def _fetch_page(url: str, platform: str) -> tuple[str, str]:
     current = content.validate_public_url(url)
-    cookie = get_shared_cookie(platform) or get_shared_cookie("default")
-    headers = {
+    base_headers = {
         "User-Agent": content.BROWSER_UA,
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.6",
         "Referer": "https://www.baidu.com/",
     }
-    if cookie:
-        headers["Cookie"] = cookie
     session = requests.Session()
     for _ in range(content.MAX_REDIRECTS + 1):
+        # Security: derive the cookie platform strictly from the current URL host,
+        # never from the client-supplied platform parameter. Redirect hops are
+        # re-checked every iteration, so a cross-domain redirect can never carry
+        # the shared admin Cookie to another domain.
+        current_host = (urlparse(current).hostname or "").lower()
+        cookie_platform = _cookie_platform_for_host(current_host)
+        req_headers = dict(base_headers)
+        if cookie_platform:
+            cookie = get_shared_cookie(cookie_platform) or get_shared_cookie("default")
+            if cookie:
+                req_headers["Cookie"] = cookie
         try:
-            resp = session.get(current, headers=headers, timeout=(8, 25), allow_redirects=False, stream=True)
+            resp = session.get(current, headers=req_headers, timeout=(8, 25), allow_redirects=False, stream=True)
         except requests.RequestException as exc:
             raise ValueError(f"页面访问失败：{exc}") from exc
         if resp.status_code in (301, 302, 303, 307, 308):

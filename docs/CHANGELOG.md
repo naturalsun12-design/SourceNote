@@ -1,5 +1,12 @@
 # SourceNote 版本记录
 
+## v3.3.3（2026-12-22）
+
+- 修复高危 Cookie 越权：社区抓取不再信任客户端传入的 `platform`，改为按当前 URL 域名白名单附加共享 Cookie，并在每次重定向后重新校验域名；
+- 修复事件循环阻塞：笔记重新生成 / 版本恢复 / 应用改写 / AI 问答改为在线程池执行，并使用独立 `NOTE_LOCK`（任务运行中时直接提示等待完成）；登录、注册、改密、重置密码的 bcrypt 计算移出事件循环；文章 / 视频 / RSS / 社区 / B站预检改为线程池执行；
+- 安全加固：`X-Real-IP` 仅信任本机或 `WORKBENCH_TRUSTED_PROXIES` 配置的代理；增加 Referer 与 `Sec-Fetch-Site: cross-site` 来源校验；HTTPS 下会话 Cookie 自动设置 `Secure`（可用 `WORKBENCH_COOKIE_SECURE=auto|1|0` 控制）；长图渲染仅保留 http/https 链接；B站 CDP 地址统一读取 `WORKBENCH_CDP_BASE`；
+- 修复前端 `closeModal()` 重复定义互相覆盖问题；新增 `tests/test_security_regression.py` 安全回归测试。
+
 ## v3.3.2（2026-12-22）
 
 - 前端功能广场精简：生产模式只展示 7 个真实可用来源，隐藏 5 个 `coming_soon` 占位卡片；按「视频与音频 / 图文与网页 / 阅读与订阅」分组；

@@ -3205,7 +3205,6 @@ function resetAll(){
 }
 
 /* ================= 个人账号弹窗 ================= */
-function closeModal(){ const host = document.querySelector('#modalHost'); if(host) host.innerHTML = ''; }
 function openAccountModal(){
   if(!CURRENT_USER) return;
   const u = CURRENT_USER; const pct = Number(u.quota_percent || 0);
