@@ -69,7 +69,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("workbench")
 
-APP_VERSION = "3.3.0"
+APP_VERSION = "3.3.1"
 
 
 def _resolve_note_options(raw: Any, source_type: str, uid: int | None = None) -> dict[str, Any]:
@@ -1612,6 +1612,8 @@ def run_video_source_task(task: dict[str, Any], archive_dir: Path, out_dir: Path
         else:
             task["preflight"] = info
         add_log(task, f"链接解析成功：{platform} · 《{title}》" + (f" · 作者 {author}" if author else "") + (f" · 时长 {info.get('durationText')}" if info.get("durationText") else ""))
+        if info.get("extractor") == "DouyinShare":
+            add_log(task, f"抖音专用解析：分享页解析成功（aweme_id={info.get('awemeId') or '—'}，时长={info.get('durationText') or '—'}）")
         set_step(task, "parse", "done")
 
         check_cancel(task)

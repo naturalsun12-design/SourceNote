@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Video / podcast adapter for the AI workbench (phase 2).
 
-Pipeline: platform metadata via yt-dlp -> native subtitles if available ->
-otherwise download audio only and transcribe with faster-whisper -> unified
-VID-E evidence blocks -> DeepSeek note / score / longimage / ZIP.
+Pipeline: platform metadata (Bilibili public API / Douyin public share page / yt-dlp fallback) ->
+native subtitles if available -> otherwise download media, extract audio and transcribe with
+faster-whisper -> unified VID-E evidence blocks -> DeepSeek note / score / longimage / ZIP.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import requests
 
@@ -215,11 +215,323 @@ def _bilibili_preflight(url: str) -> dict[str, Any]:
     }
 
 
+DOUYIN_MOBILE_UA = (
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) "
+    "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1"
+)
+DOUYIN_HEADERS = {
+    "User-Agent": DOUYIN_MOBILE_UA,
+    "Accept-Language": "zh-CN,zh;q=0.9",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+}
+
+
+def _is_douyin(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return host == "douyin.com" or host.endswith(".douyin.com") or host == "iesdouyin.com" or host.endswith(".iesdouyin.com")
+
+
+def _douyin_parse_video_id(url: str) -> str:
+    """Extract aweme_id from a long Douyin URL and reject unsupported kinds early."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    path = parsed.path or ""
+    if host.startswith("live.") or path.startswith("/live"):
+        raise ValueError("抖音直播链接暂不支持；请等直播结束后上传录屏，或提供已发布的视频链接")
+    if "/note/" in path:
+        raise ValueError("抖音图文 / 图集作品暂不支持链接解析；请复制正文或上传本地音视频")
+    m = re.search(r"/(?:share/)?video/(\d{10,})", path)
+    if m:
+        return m.group(1)
+    qs = parse_qs(parsed.query or "")
+    for key in ("modal_id", "aweme_id"):
+        for val in qs.get(key) or []:
+            val = str(val).strip()
+            if val.isdigit() and len(val) >= 10:
+                return val
+    return ""
+
+
+def _douyin_video_id(url: str) -> str:
+    aweme_id = _douyin_parse_video_id(url)
+    if aweme_id:
+        return aweme_id
+    host = (urlparse(url).hostname or "").lower()
+    if host == "v.douyin.com" or host.endswith(".douyin.com"):
+        # Short share links (v.douyin.com/xxxx/) need one redirect resolution.
+        try:
+            resp = requests.get(url, headers=DOUYIN_HEADERS, timeout=(8, 15), allow_redirects=True, stream=True)
+            final_url = resp.url
+            status = resp.status_code
+            resp.close()
+        except Exception as exc:
+            raise RuntimeError(f"抖音短链展开失败：{str(exc)[:120]}") from exc
+        final_host = (urlparse(final_url).hostname or "").lower()
+        if final_host != "douyin.com" and not final_host.endswith(".douyin.com") and not final_host.endswith(".iesdouyin.com"):
+            raise RuntimeError("抖音短链跳转到了非抖音域名，已停止解析")
+        if status >= 400:
+            raise RuntimeError(f"抖音短链访问失败（HTTP {status}）")
+        aweme_id = _douyin_parse_video_id(final_url)
+        if aweme_id:
+            return aweme_id
+    raise ValueError(
+        "未能从抖音链接中识别视频 ID；请重新复制完整分享链接（如 https://v.douyin.com/... 或 https://www.douyin.com/video/...），"
+        "也可改用「上传本地音视频」继续"
+    )
+
+
+def _extract_router_data(html: str) -> dict[str, Any] | None:
+    marker = "window._ROUTER_DATA"
+    idx = html.find(marker)
+    if idx < 0:
+        return None
+    brace = html.find("{", idx + len(marker))
+    if brace < 0:
+        return None
+    try:
+        obj, _ = json.JSONDecoder().raw_decode(html[brace:])
+        return obj if isinstance(obj, dict) else None
+    except Exception:
+        return None
+
+
+def _find_nested(obj: Any, key: str) -> Any:
+    if isinstance(obj, dict):
+        if key in obj:
+            return obj[key]
+        for val in obj.values():
+            found = _find_nested(val, key)
+            if found is not None:
+                return found
+    elif isinstance(obj, list):
+        for val in obj:
+            found = _find_nested(val, key)
+            if found is not None:
+                return found
+    return None
+
+
+def _douyin_resolve_info(url: str) -> dict[str, Any]:
+    """Resolve public Douyin metadata through the mobile share page (no login required)."""
+    aweme_id = _douyin_video_id(url)
+    share_url = f"https://www.iesdouyin.com/share/video/{aweme_id}/"
+    try:
+        resp = requests.get(share_url, headers=DOUYIN_HEADERS, timeout=(8, 25), allow_redirects=True)
+    except Exception as exc:
+        raise RuntimeError(f"抖音分享页访问失败：{str(exc)[:120]}") from exc
+    if resp.status_code >= 400:
+        raise RuntimeError(f"抖音分享页访问失败（HTTP {resp.status_code}）")
+    html = resp.text or ""
+    data = _extract_router_data(html)
+    if not data:
+        raise RuntimeError("抖音分享页未返回可解析数据（可能触发验证或被风控）")
+    res = _find_nested(data, "videoInfoRes")
+    if not isinstance(res, dict):
+        raise RuntimeError("抖音分享页数据结构异常，未找到视频信息")
+    items = [x for x in (res.get("item_list") or []) if isinstance(x, dict)]
+    if not items:
+        filter_detail = res.get("filter_detail") if isinstance(res.get("filter_detail"), dict) else {}
+        reason = str(filter_detail.get("filter_reason") or filter_detail.get("notice") or "").strip()
+        if reason:
+            raise ValueError(f"抖音作品暂不可解析：{reason}。可改用「上传本地音视频」继续")
+        raise RuntimeError("抖音分享页未返回视频信息（作品可能已删除、仅自己可见，或为图文 / 直播）")
+    item = items[0]
+    video = item.get("video") if isinstance(item.get("video"), dict) else {}
+    play = video.get("play_addr") if isinstance(video.get("play_addr"), dict) else {}
+    play_urls = [str(u) for u in (play.get("url_list") or []) if str(u).strip()]
+    uri = str(play.get("uri") or "").strip()
+    if not uri and play_urls:
+        uri = (parse_qs(urlparse(play_urls[0]).query or {}).get("video_id") or [""])[0]
+    if not uri and not play_urls:
+        if item.get("images"):
+            raise ValueError("抖音图文 / 图集作品暂不支持链接解析；请复制正文或上传本地音视频")
+        raise ValueError("抖音作品未返回可下载的视频流（可能为图文、直播或受限作品），可改用「上传本地音视频」继续")
+
+    raw_duration = video.get("duration") or item.get("duration") or 0
+    try:
+        duration = float(raw_duration)
+    except Exception:
+        duration = 0.0
+    if duration > 10000:  # Douyin reports milliseconds
+        duration = duration / 1000.0
+
+    author_obj = item.get("author") if isinstance(item.get("author"), dict) else {}
+    title = re.sub(r"\s+", " ", str(item.get("desc") or item.get("preview_title") or "")).strip()
+    if not title:
+        title = f"抖音视频 {aweme_id}"
+    cover = ""
+    for key in ("cover", "origin_cover", "dynamic_cover"):
+        obj = video.get(key)
+        if isinstance(obj, dict):
+            urls = [str(u) for u in (obj.get("url_list") or []) if str(u).strip()]
+            if urls:
+                cover = urls[0]
+                break
+    return {
+        "awemeId": aweme_id,
+        "url": f"https://www.douyin.com/video/{aweme_id}",
+        "shareUrl": share_url,
+        "title": title,
+        "author": str(author_obj.get("nickname") or author_obj.get("unique_id") or "").strip(),
+        "durationSec": round(duration, 1),
+        "playUri": uri,
+        "playUrls": play_urls,
+        "cover": cover,
+    }
+
+
+def _douyin_preflight(url: str) -> dict[str, Any]:
+    info = _douyin_resolve_info(url)
+    duration = float(info.get("durationSec") or 0)
+    if duration > MAX_MEDIA_SECONDS:
+        raise ValueError(
+            f"抖音视频时长 {content.fmt_duration_text(duration)} 超过 3 小时上限，请裁剪或分段后上传"
+        )
+    title = str(info.get("title") or "抖音视频")
+    return {
+        "ok": True,
+        "kind": "link",
+        "platform": "抖音",
+        "extractor": "DouyinShare",
+        "url": info["url"],
+        "title": title,
+        "shortTitle": title[:40] + ("…" if len(title) > 40 else ""),
+        "author": info.get("author") or "",
+        "awemeId": info["awemeId"],
+        "cover": info.get("cover") or "",
+        "durationSec": round(duration, 1),
+        "durationText": content.fmt_duration_text(duration) if duration else "",
+        "hasSubtitle": False,
+        "subtitleLangs": [],
+        "subtitleSource": "语音转写（faster-whisper）",
+        "recommendation": "抖音视频无公开字幕，将下载 480p 视频流并提取音频，使用 faster-whisper 转写（长视频可能需要数分钟）",
+        "risk": "low",
+    }
+
+
+def _douyin_download_candidates(info: dict[str, Any]) -> list[tuple[str, str]]:
+    candidates: list[tuple[str, str]] = []
+    uri = str(info.get("playUri") or "").strip()
+    if uri:
+        q = quote(uri, safe="")
+        candidates.append(("480p", f"https://aweme.snssdk.com/aweme/v1/play/?video_id={q}&ratio=480p&line=0"))
+        candidates.append(("720p", f"https://aweme.snssdk.com/aweme/v1/play/?video_id={q}&ratio=720p&line=0"))
+    for idx, u in enumerate(info.get("playUrls") or []):
+        label = "分享页直链" if idx == 0 else f"分享页直链{idx + 1}"
+        candidates.append((label, str(u)))
+    # Deduplicate while preserving priority.
+    seen: set[str] = set()
+    out: list[tuple[str, str]] = []
+    for label, u in candidates:
+        if u and u not in seen:
+            seen.add(u)
+            out.append((label, u))
+    return out
+
+
+def _download_douyin_media(
+    url: str,
+    work_dir: Path,
+    log_fn: Callable[[str], None] | None = None,
+    max_bytes: int = MAX_UPLOAD_BYTES,
+    check_cancel: Callable[[], None] | None = None,
+) -> Path:
+    info = _douyin_resolve_info(url)
+    if float(info.get("durationSec") or 0) > MAX_MEDIA_SECONDS:
+        raise RuntimeError(
+            f"抖音视频时长 {content.fmt_duration_text(float(info.get('durationSec') or 0))} 超过 3 小时上限，请裁剪或分段后上传"
+        )
+    candidates = _douyin_download_candidates(info)
+    if not candidates:
+        raise RuntimeError("抖音作品未返回可下载的视频流；可改用「上传本地音视频」继续")
+    work_dir.mkdir(parents=True, exist_ok=True)
+    media = work_dir / "media.mp4"
+    if log_fn:
+        log_fn("正在下载抖音视频流（优先 480p，仅用于提取音频转写）…")
+    headers = {
+        "User-Agent": DOUYIN_MOBILE_UA,
+        "Referer": "https://www.iesdouyin.com/",
+        "Accept-Language": "zh-CN,zh;q=0.9",
+    }
+    last_error = ""
+    for label, media_url in candidates:
+        part = work_dir / "media.mp4.part"
+        part.unlink(missing_ok=True)
+        try:
+            with requests.get(media_url, headers=headers, stream=True, timeout=(15, 120), allow_redirects=True) as resp:
+                if resp.status_code not in (200, 206):
+                    last_error = f"{label} 视频流返回 HTTP {resp.status_code}"
+                    continue
+                ctype = str(resp.headers.get("Content-Type") or "").lower()
+                if ctype.startswith("text/") or "json" in ctype:
+                    last_error = f"{label} 返回的不是视频流（{ctype[:40]}）"
+                    continue
+                content_length = 0
+                try:
+                    content_length = int(resp.headers.get("Content-Length") or 0)
+                except Exception:
+                    content_length = 0
+                if content_length and content_length > max_bytes:
+                    last_error = f"{label} 文件约 {content_length / 1024 / 1024:.0f}MB，超过 {max_bytes / 1024 / 1024:.0f}MB 上限"
+                    continue
+                total = 0
+                chunks = 0
+                with part.open("wb") as fw:
+                    for chunk in resp.iter_content(chunk_size=1024 * 512):
+                        if not chunk:
+                            continue
+                        chunks += 1
+                        if check_cancel and chunks % 8 == 0:
+                            check_cancel()
+                        total += len(chunk)
+                        if total > max_bytes:
+                            raise RuntimeError(f"抖音视频文件超过 {max_bytes / 1024 / 1024:.0f}MB 上限，请上传更小的本地文件或分段处理")
+                        fw.write(chunk)
+                if total <= 0:
+                    last_error = f"{label} 下载结果为空"
+                    part.unlink(missing_ok=True)
+                    continue
+                part.replace(media)
+                if log_fn:
+                    log_fn(f"抖音视频流已下载（{label}）：{media.name} · {total / 1024 / 1024:.1f} MB")
+                return media
+        except Exception as exc:
+            part.unlink(missing_ok=True)
+            if "取消" in str(exc):
+                raise
+            if "超过" in str(exc) and "上限" in str(exc):
+                last_error = str(exc)
+                continue
+            last_error = f"{label} 下载失败：{str(exc)[:120]}"
+            continue
+    raise RuntimeError(
+        (last_error or "抖音视频流下载失败") + "；可改用「上传本地音视频」继续"
+    )
+
+
 def preflight_video(url: str) -> dict[str, Any]:
     content.validate_public_url(url)
     platform = detect_platform(url)
     if platform == "B站":
         return _bilibili_preflight(url)
+    if platform == "抖音":
+        try:
+            return _douyin_preflight(url)
+        except ValueError:
+            raise
+        except Exception as ded_exc:
+            # Fallback to yt-dlp (may work if a future yt-dlp extractor avoids cookies).
+            try:
+                return _ytdlp_preflight(url, platform)
+            except Exception:
+                raise ValueError(
+                    f"抖音链接解析失败：{str(ded_exc)[:180]}。请确认作品为公开视频且链接完整，"
+                    "也可改用「上传本地音视频」继续"
+                ) from ded_exc
+    return _ytdlp_preflight(url, platform)
+
+
+def _ytdlp_preflight(url: str, platform: str) -> dict[str, Any]:
     yt_dlp = _yt_dlp()
     opts = _base_opts()
     opts.update({"skip_download": True, "extract_flat": False})
@@ -354,6 +666,9 @@ def _download_subtitles(url: str, work_dir: Path, language: str) -> tuple[list[d
             return segs, ("bilibili_public_cc" if segs else ""), binfo
         except Exception:
             return [], "", {}
+    if _is_douyin(url):
+        # Douyin share pages don't expose public subtitles; go straight to media + ASR.
+        return [], "", {}
     yt_dlp = _yt_dlp()
     work_dir.mkdir(parents=True, exist_ok=True)
     opts = _base_opts(work_dir)
@@ -503,6 +818,8 @@ def fetch_bilibili_comments(url: str, limit: int = 20) -> list[dict[str, Any]]:
 def download_audio_only(url: str, work_dir: Path, log_fn: Callable[[str], None] | None = None, max_bytes: int = MAX_UPLOAD_BYTES, check_cancel: Callable[[], None] | None = None) -> Path:
     if _is_bilibili(url):
         return _download_bilibili_audio(url, work_dir, log_fn=log_fn, max_bytes=max_bytes, check_cancel=check_cancel)
+    if _is_douyin(url):
+        return _download_douyin_media(url, work_dir, log_fn=log_fn, max_bytes=max_bytes, check_cancel=check_cancel)
     yt_dlp = _yt_dlp()
     work_dir.mkdir(parents=True, exist_ok=True)
     opts = _base_opts(work_dir)
