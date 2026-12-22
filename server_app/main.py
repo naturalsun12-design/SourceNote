@@ -44,6 +44,7 @@ import book_service
 import community_service
 import community_qr_service
 import llm_service
+import note_options as note_opt
 import render_long_image
 import rss_service
 import video_service
@@ -68,7 +69,75 @@ logging.basicConfig(
 )
 log = logging.getLogger("workbench")
 
-APP_VERSION = "3.2.0"
+APP_VERSION = "3.3.0"
+
+
+def _resolve_note_options(raw: Any, source_type: str, uid: int | None = None) -> dict[str, Any]:
+    val = raw
+    if isinstance(val, str):
+        try:
+            val = json.loads(val) if val.strip() else {}
+        except Exception:
+            val = {}
+    if (val is None or val == {}) and uid is not None:
+        try:
+            pref = auth.get_user_note_preferences(int(uid))
+            if pref:
+                val = pref
+        except Exception:
+            pass
+    return note_opt.normalize(val if isinstance(val, dict) else {}, source_type)
+
+
+def _attach_note_options(options: dict[str, Any], task: dict[str, Any], opts: dict[str, Any]) -> None:
+    options["note_options"] = opts
+    task["note_options"] = opts
+    task["note_options_summary"] = note_opt.option_summary(opts)
+
+
+def _task_source_type(task: dict[str, Any]) -> str:
+    kind = str(task.get("kind") or "")
+    if kind in ("video", "video-source", "audio", "article", "book", "rss", "community"):
+        return "video" if kind == "video-source" else kind
+    if kind == "opus":
+        return "article"
+    mapping = {
+        "bilibili-extract": "video", "audio-note": "audio", "web-article": "article",
+        "video-note": "video", "book-note": "book", "rss-news": "rss", "community-note": "community",
+    }
+    return mapping.get(str(task.get("pluginId") or ""), "article")
+
+
+def _task_context_for_note(task: dict[str, Any]) -> dict[str, Any]:
+    pre = task.get("preflight") if isinstance(task.get("preflight"), dict) else {}
+    ctx: dict[str, Any] = {
+        "title": task.get("title") or pre.get("title") or "内容学习笔记",
+        "owner": pre.get("up") or pre.get("author") or pre.get("feedTitle") or pre.get("platform") or "",
+        "url": task.get("url") or pre.get("url") or "",
+        "platform": pre.get("platform") or pre.get("site") or "",
+        "duration_text": pre.get("durationText") or (fmt_mmss(pre.get("durationSec") or 0) if pre.get("durationSec") else ""),
+        "publish_date": pre.get("publishDate") or pre.get("publish_date") or "",
+    }
+    for key in ("article_count", "comment_count", "chapter_count", "word_count", "feedTitle"):
+        if pre.get(key) is not None:
+            ctx[key] = pre.get(key)
+    return ctx
+
+
+def _record_revision(task: dict[str, Any], note_md: str, score: dict[str, Any] | None, opts: dict[str, Any], *, engine: str, model: str, summary: str = "") -> dict[str, Any] | None:
+    try:
+        uid = task.get("_userId")
+        uid = int(uid) if uid is not None else None
+        rev = auth.save_note_revision(
+            str(task["id"]), uid, note_md, engine=engine, model=model,
+            options=opts, score=score or {}, summary=summary or "生成笔记",
+        )
+        task["noteRevision"] = rev["version"]
+        task["noteRevisionCount"] = rev["version"]
+        return rev
+    except Exception as exc:
+        log.warning("save note revision failed for %s: %s", task.get("id"), exc)
+        return None
 
 
 def _clean_url_input(raw: str, empty_msg: str = "请填写链接") -> str:
@@ -1219,6 +1288,8 @@ def _run_content_common(
 ) -> None:
     """Shared note -> score -> longimage -> package flow for phase-1 sources."""
     form = (task.get("options") or {}).get("form") or {}
+    opts = _resolve_note_options((task.get("options") or {}).get("note_options") or task.get("note_options"), source_type)
+    task["note_options"] = opts
     note_path: Path | None = None
     score_path: Path | None = None
     image_path: Path | None = None
@@ -1230,6 +1301,7 @@ def _run_content_common(
                 archive_dir, out_dir, work_dir,
                 source_type=source_type, context=context,
                 log_fn=lambda t, cls="lg-info": add_log(task, t, cls),
+                note_options=opts,
             )
             task["_notePath"] = str(note_path)
             task["_noteEngine"] = ninfo.get("engine")
@@ -1238,6 +1310,8 @@ def _run_content_common(
             task["noteEngine"] = ninfo.get("engine")
             task["noteModel"] = ninfo.get("model")
             task["fallbackReason"] = ninfo.get("llm_error") or ("" if ninfo.get("engine") == "llm" else "大模型未配置、未启用或调用失败")
+            task["note_options"] = opts
+            task["noteOptionsSummary"] = note_opt.option_summary(opts)
             if ninfo.get("engine") != "llm":
                 add_log(task, f"抽取式笔记已生成：{ninfo.get('actual_chars')} 字 · 证据 {ninfo.get('evidence_count')} 条 · 原因：{task['fallbackReason']}")
         except Exception as exc:
@@ -1251,17 +1325,30 @@ def _run_content_common(
 
         check_cancel(task)
         set_step(task, "score", "running")
+        score_obj: dict[str, Any] = {}
         try:
             score_path = out_dir / "note_score.json"
-            sc = content.write_score(archive_dir, note_path, score_path, source_type=source_type)
+            sc = content.write_score(archive_dir, note_path, score_path, source_type=source_type, note_options=opts)
+            score_obj = sc
             task["_scorePath"] = str(score_path)
             add_log(task, f"验收 score={sc.get('status')} · 字数 {sc.get('actual_note_chars')} · 证据覆盖 {sc.get('evidence_refs_in_note')}/{sc.get('all_evidence_blocks')}")
+            if sc.get("issues"):
+                add_log(task, "质量提示：" + "；".join(str(i.get("message") or "") for i in sc["issues"][:4]), "lg-warn")
         except Exception as exc:
             add_log(task, f"自动评分异常：{exc}", "lg-error")
             score_path = out_dir / "note_score.json"
             score_path.write_text(json.dumps({"status": "unknown", "error": str(exc)[:500]}, ensure_ascii=False, indent=2), encoding="utf-8")
             task["_scorePath"] = str(score_path)
         set_step(task, "score", "done")
+        try:
+            _record_revision(
+                task, note_path.read_text(encoding="utf-8", errors="replace"), score_obj, opts,
+                engine=str(task.get("noteEngine") or "extractive"),
+                model=str(task.get("noteModel") or ""),
+                summary="初始生成",
+            )
+        except Exception:
+            pass
 
     check_cancel(task)
     if form.get("longimage"):
@@ -1832,6 +1919,28 @@ def run_task_worker(task_id: str) -> None:
                     task["finishedAt"] = now_text()
                     task["durationText"] = fmt_duration_text(time.time() - float(task.get("_createdTs") or time.time()))
                     save_tasks_locked()
+                try:
+                    if (
+                        task.get("status") == "done" and not task.get("_seedFastPath")
+                        and not task.get("isSeed") and not task.get("noteRevision")
+                        and task.get("_notePath") and Path(task["_notePath"]).is_file()
+                    ):
+                        md_cur = Path(task["_notePath"]).read_text(encoding="utf-8", errors="replace")
+                        opts_cur = note_opt.normalize(
+                            (task.get("options") or {}).get("note_options") or task.get("note_options") or {},
+                            _task_source_type(task),
+                        )
+                        task["note_options"] = opts_cur
+                        rev = _record_revision(
+                            task, md_cur, _load_task_score(task), opts_cur,
+                            engine=str(task.get("noteEngine") or "extractive"),
+                            model=str(task.get("noteModel") or ""), summary="初始生成",
+                        )
+                        if rev:
+                            with TASKS_LOCK:
+                                auth.save_task(task)
+                except Exception as exc:
+                    log.warning("initial revision hook failed for %s: %s", task_id, exc)
             except TaskCancelled:
                 with TASKS_LOCK:
                     task["status"] = "cancelled"
@@ -2436,6 +2545,8 @@ def api_bootstrap(request: Request):
         "logged_in": bool(env.get("logged_in")) if user.get("role") == "admin" else False,
         "user": me,
         "registration": auth.registration_info(),
+        "noteOptions": note_opt.public_catalog(),
+        "userNoteDefaults": auth.get_user_note_preferences(user["id"]),
     }
 
 
@@ -2465,6 +2576,425 @@ def api_task(task_id: str, request: Request):
     if not task:
         raise HTTPException(404, "任务不存在")
     return public_task(task)
+
+
+# ---------------- Personalized note controller / revisions / task chat ----------------
+
+_RATE_LOCK = threading.Lock()
+_CHAT_RATE: dict[str, list[float]] = {}
+_REGEN_RATE: dict[str, list[float]] = {}
+
+
+def _rate_check(store: dict[str, list[float]], key: str, limit: int, window_sec: float, msg: str) -> None:
+    now = time.time()
+    with _RATE_LOCK:
+        arr = [t for t in store.get(key, []) if now - t < window_sec]
+        if len(arr) >= limit:
+            store[key] = arr
+            raise HTTPException(429, msg)
+        arr.append(now)
+        store[key] = arr
+
+
+def _require_task_owner(task_id: str, user: dict[str, Any]) -> dict[str, Any]:
+    task = get_task_for_user(task_id, user)
+    if not task:
+        raise HTTPException(404, "任务不存在")
+    if task_id == SEED_ID or task.get("isSeed"):
+        raise HTTPException(400, "示例任务不支持此操作，请选择自己创建的任务")
+    try:
+        owner_id = int(task.get("_userId"))
+    except Exception:
+        owner_id = -1
+    if owner_id != int(user["id"]):
+        raise HTTPException(403, "仅任务所有者可以执行此操作")
+    if task.get("status") != "done":
+        raise HTTPException(400, "任务尚未完成，暂时不能操作笔记")
+    return task
+
+
+def _archive_has_evidence(task: dict[str, Any]) -> bool:
+    ad = task.get("_archiveDir")
+    if not ad:
+        return False
+    p = Path(ad) / "indexes" / "证据索引.jsonl"
+    try:
+        return p.is_file() and any(line.strip() for line in p.read_text(encoding="utf-8", errors="replace").splitlines())
+    except Exception:
+        return False
+
+
+def _load_task_score(task: dict[str, Any]) -> dict[str, Any]:
+    sp = task.get("_scorePath")
+    if not sp:
+        return {}
+    try:
+        return json.loads(Path(sp).read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _write_task_note_files(task: dict[str, Any], md: str, score: dict[str, Any] | None = None) -> tuple[Path, dict[str, Any]]:
+    note_path = Path(task.get("_notePath") or (Path(task["_outDir"]) / "学习笔记.md"))
+    note_path.parent.mkdir(parents=True, exist_ok=True)
+    note_path.write_text(md, encoding="utf-8")
+    task["_notePath"] = str(note_path)
+    archive_dir = Path(task["_archiveDir"])
+    try:
+        (archive_dir / "学习笔记.md").write_text(md, encoding="utf-8")
+    except Exception:
+        pass
+    opts = note_opt.normalize(task.get("note_options") or {}, _task_source_type(task))
+    score_path = Path(task.get("_scorePath") or (Path(task["_outDir"]) / "note_score.json"))
+    task["_scorePath"] = str(score_path)
+    return note_path, score or {}
+
+
+def _update_task_result_note(task: dict[str, Any], md: str, sc: dict[str, Any]) -> None:
+    res = task.get("result")
+    if not isinstance(res, dict):
+        return
+    res["noteMd"] = md
+    res["score"] = sc
+    res["noteEngine"] = task.get("noteEngine")
+    res["noteModel"] = task.get("noteModel")
+    res["fallbackReason"] = task.get("fallbackReason") or ""
+    res["noteOptionsSummary"] = task.get("noteOptionsSummary") or ""
+    res["noteRevision"] = task.get("noteRevision")
+
+
+def _maybe_rerender_longimage(task: dict[str, Any], md: str, log_msg: bool = True) -> None:
+    form = (task.get("options") or {}).get("form") or {}
+    if not form.get("longimage"):
+        return
+    try:
+        out_dir = Path(task["_outDir"])
+        archive_dir = Path(task["_archiveDir"])
+        meta = content.longimage_meta(archive_dir, title=str(task.get("title") or ""), source=str(task.get("preflight", {}).get("platform") or "内容材料"), source_url=str(task.get("url") or ""))
+        meta["note_chars"] = auto_note.visible_chars(md)
+        image_path = out_dir / "图文长图.png"
+        if log_msg:
+            add_log(task, "正在重新渲染图文长图…")
+        info = render_long_image.render_long_image(md, image_path, meta, out_dir / "图文长图.html")
+        task["_imagePath"] = str(image_path)
+        task["_imageSize"] = f"{info.get('width')} × {info.get('height')} px"
+        if isinstance(task.get("result"), dict):
+            task["result"]["longImage"] = f"/api/tasks/{task['id']}/longimage.png"
+    except Exception as exc:
+        add_log(task, f"长图重渲染失败（笔记仍可下载）：{exc}", "lg-warn")
+
+
+def _meta_revision(rev: dict[str, Any], include_md: bool = False) -> dict[str, Any]:
+    sc = rev.get("score") or {}
+    out = {
+        "version": rev.get("version"), "engine": rev.get("engine") or "", "model": rev.get("model") or "",
+        "options": rev.get("options") or {},
+        "optionsSummary": note_opt.option_summary(rev.get("options") or {}) if isinstance(rev.get("options"), dict) and rev.get("options") else "",
+        "summary": rev.get("summary") or "", "created_at": rev.get("created_at") or "",
+        "score": {
+            "status": sc.get("status"), "quality_status": sc.get("quality_status") or sc.get("status"),
+            "actual_note_chars": sc.get("actual_note_chars"), "duplicate_line_ratio": sc.get("duplicate_line_ratio"),
+            "section_coverage": sc.get("section_coverage"), "issues": sc.get("issues") or [],
+        },
+    }
+    if include_md:
+        out["noteMd"] = rev.get("note_md") or ""
+        out["note_md"] = out["noteMd"]
+    return out
+
+
+@app.get("/api/note-options")
+def api_note_options(request: Request):
+    user = current_user(request)
+    return {
+        "catalog": note_opt.public_catalog(),
+        "userDefaults": auth.get_user_note_preferences(user["id"]),
+        "defaultsBySource": {st: note_opt.normalize({}, st) for st in note_opt.SOURCE_TYPES},
+    }
+
+
+@app.put("/api/note-preferences")
+async def api_set_note_preferences(request: Request):
+    user = current_user(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    raw = (body or {}).get("note_options") if isinstance(body, dict) else None
+    src = str((body or {}).get("source_type") or "article") if isinstance(body, dict) else "article"
+    opts = note_opt.normalize(raw if isinstance(raw, dict) else {}, src if src in note_opt.SOURCE_TYPES else "article")
+    auth.set_user_note_preferences(int(user["id"]), opts)
+    return {"ok": True, "userDefaults": opts, "summary": note_opt.option_summary(opts)}
+
+
+@app.post("/api/tasks/{task_id}/note/regenerate")
+async def api_note_regenerate(task_id: str, request: Request):
+    user = current_user(request)
+    task = _require_task_owner(task_id, user)
+    if not _archive_has_evidence(task):
+        raise HTTPException(400, "当前任务没有已归档证据，无法复用证据重新生成（请重新运行任务）")
+    if not llm_service.llm_ready():
+        raise HTTPException(400, "未配置可用的大模型 API Key，暂时无法重新生成")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    source_type = _task_source_type(task)
+    if body.get("note_options") is not None:
+        opts = _resolve_note_options(body.get("note_options"), source_type, int(user["id"]))
+    else:
+        opts = note_opt.normalize(task.get("note_options") or {}, source_type)
+    _rate_check(_REGEN_RATE, f"{user['id']}:{task_id}", 12, 3600, "该任务一小时内重新生成次数过多，请稍后再试")
+    ctx = _task_context_for_note(task)
+    log_fn = lambda t, cls="lg-info": add_log(task, t, cls)
+    with RUN_LOCK:
+        old_note_path = Path(task.get("_notePath") or (Path(task["_outDir"]) / "学习笔记.md"))
+        old_md = old_note_path.read_text(encoding="utf-8", errors="replace") if old_note_path.is_file() else ""
+        old_opts_raw = task.get("note_options") or {}
+        try:
+            set_step(task, "note", "running")
+            out_dir = Path(task["_outDir"]); archive_dir = Path(task["_archiveDir"]); work_dir = Path(task.get("_workDir") or out_dir)
+            work_dir.mkdir(parents=True, exist_ok=True)
+            note_path, ninfo = content.generate_note(
+                archive_dir, out_dir, work_dir, source_type=source_type, context=ctx,
+                log_fn=log_fn, note_options=opts,
+            )
+            if ninfo.get("engine") != "llm":
+                raise RuntimeError("大模型生成失败：" + str(ninfo.get("llm_error") or "未返回可用结果"))
+            md = note_path.read_text(encoding="utf-8", errors="replace")
+            sc = content.write_score(archive_dir, note_path, Path(task.get("_scorePath") or (out_dir / "note_score.json")), source_type=source_type, note_options=opts)
+            task["noteEngine"] = ninfo.get("engine")
+            task["noteModel"] = ninfo.get("model")
+            task["fallbackReason"] = ""
+            task["note_options"] = opts
+            task["noteOptionsSummary"] = note_opt.option_summary(opts)
+            task["_noteEngine"] = task["noteEngine"]
+            task["_noteModel"] = task["noteModel"]
+            _maybe_rerender_longimage(task, md)
+            rev = auth.save_note_revision(
+                task_id, int(user["id"]), md, engine=str(task["noteEngine"]), model=str(task["noteModel"] or ""),
+                options=opts, score=sc, summary=str(body.get("summary") or f"重新生成 · {note_opt.option_summary(opts)}"),
+            )
+            task["noteRevision"] = rev["version"]
+            task["noteRevisionCount"] = rev["version"]
+            _update_task_result_note(task, md, sc)
+            try:
+                _refresh_task_zip(task)
+            except Exception:
+                pass
+            with TASKS_LOCK:
+                auth.save_task(task)
+            set_step(task, "note", "done")
+            add_log(task, f"已按新调控参数重新生成笔记 v{rev['version']}：{note_opt.option_summary(opts)}")
+            return {"ok": True, "task": public_task(task), "revision": _meta_revision(rev), "score": sc}
+        except HTTPException:
+            raise
+        except Exception as exc:
+            # Restore the previous good note if regeneration failed.
+            try:
+                if old_md:
+                    old_note_path.write_text(old_md, encoding="utf-8")
+                    (Path(task["_archiveDir"]) / "学习笔记.md").write_text(old_md, encoding="utf-8")
+                (Path(task["_archiveDir"]) / "metadata" / "note_options.json").write_text(
+                    json.dumps(note_opt.normalize(old_opts_raw, source_type), ensure_ascii=False, indent=2), encoding="utf-8",
+                )
+            except Exception:
+                pass
+            add_log(task, f"重新生成笔记失败：{exc}", "lg-error")
+            set_step(task, "note", "done")
+            raise HTTPException(500, f"重新生成失败：{str(exc)[:300]}")
+
+
+def _refresh_task_zip(task: dict[str, Any]) -> None:
+    np = task.get("_notePath"); sp = task.get("_subtitlePath"); zp = task.get("_zipPath"); ad = task.get("_archiveDir")
+    if not zp or not ad:
+        return
+    image_path = Path(task["_imagePath"]) if task.get("_imagePath") else None
+    sub_path = Path(sp) if sp else None
+    make_zip(Path(zp).parent, Path(ad), Path(np) if np else None, image_path, sub_path, Path(task["_scorePath"]) if task.get("_scorePath") else None)
+
+
+@app.get("/api/tasks/{task_id}/note/revisions")
+def api_note_revisions(task_id: str, request: Request):
+    user = current_user(request)
+    task = _require_task_owner(task_id, user)
+    revs = auth.list_note_revisions(task_id, limit=30)
+    if not revs and task.get("_notePath") and Path(task["_notePath"]).is_file():
+        md = Path(task["_notePath"]).read_text(encoding="utf-8", errors="replace")
+        opts = note_opt.normalize(task.get("note_options") or {}, _task_source_type(task))
+        saved = auth.save_note_revision(
+            task_id, int(user["id"]), md, engine=str(task.get("noteEngine") or "extractive"),
+            model=str(task.get("noteModel") or ""), options=opts, score=_load_task_score(task), summary="初始生成",
+        )
+        task["noteRevision"] = saved["version"]
+        with TASKS_LOCK:
+            auth.save_task(task)
+        revs = auth.list_note_revisions(task_id, limit=30)
+    return {
+        "taskId": task_id,
+        "currentRevision": task.get("noteRevision") or (revs[0]["version"] if revs else None),
+        "revisions": [_meta_revision(r, include_md=True) for r in revs],
+    }
+
+
+@app.post("/api/tasks/{task_id}/note/revisions/{version}/restore")
+async def api_note_revision_restore(task_id: str, version: int, request: Request):
+    user = current_user(request)
+    task = _require_task_owner(task_id, user)
+    rev = auth.get_note_revision(task_id, version)
+    if not rev:
+        raise HTTPException(404, "笔记版本不存在")
+    with RUN_LOCK:
+        md = rev.get("note_md") or ""
+        if not md.strip():
+            raise HTTPException(400, "该版本内容为空，无法恢复")
+        source_type = _task_source_type(task)
+        opts = note_opt.normalize(rev.get("options") or task.get("note_options") or {}, source_type)
+        note_path, _ = _write_task_note_files(task, md, score=None)
+        sc = content.write_score(Path(task["_archiveDir"]), note_path, Path(task.get("_scorePath") or (Path(task["_outDir"]) / "note_score.json")), source_type=source_type, note_options=opts)
+        task["noteEngine"] = rev.get("engine") or task.get("noteEngine") or "extractive"
+        task["noteModel"] = rev.get("model") or task.get("noteModel") or ""
+        task["fallbackReason"] = ""
+        task["note_options"] = opts
+        task["noteOptionsSummary"] = note_opt.option_summary(opts)
+        task["_noteEngine"] = task["noteEngine"]
+        task["_noteModel"] = task["noteModel"]
+        _maybe_rerender_longimage(task, md)
+        new_rev = auth.save_note_revision(
+            task_id, int(user["id"]), md, engine=str(task["noteEngine"]), model=str(task["noteModel"] or ""),
+            options=opts, score=sc, summary=f"恢复自 v{version}",
+        )
+        task["noteRevision"] = new_rev["version"]
+        task["noteRevisionCount"] = new_rev["version"]
+        _update_task_result_note(task, md, sc)
+        try:
+            _refresh_task_zip(task)
+        except Exception:
+            pass
+        with TASKS_LOCK:
+            auth.save_task(task)
+        add_log(task, f"已恢复笔记 v{version}，并保存为 v{new_rev['version']}")
+        return {"ok": True, "task": public_task(task), "revision": _meta_revision(new_rev), "restoredFrom": version, "score": sc}
+
+
+@app.post("/api/tasks/{task_id}/note/apply")
+async def api_note_apply(task_id: str, request: Request):
+    user = current_user(request)
+    task = _require_task_owner(task_id, user)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    md = str((body or {}).get("markdown") or "").strip()
+    if not md:
+        raise HTTPException(400, "缺少要应用的笔记内容")
+    if len(md) > 250000:
+        raise HTTPException(400, "笔记内容过长（超过 250000 字符）")
+    if not re.search(r"\[\d{1,3}\]", md):
+        raise HTTPException(400, "该修改稿缺少证据引用，不能直接应用")
+    with RUN_LOCK:
+        source_type = _task_source_type(task)
+        opts = note_opt.normalize(task.get("note_options") or {}, source_type)
+        cleaned = content.cleanup_note_markdown(md, opts)
+        note_path, _ = _write_task_note_files(task, cleaned, score=None)
+        sc = content.write_score(Path(task["_archiveDir"]), note_path, Path(task.get("_scorePath") or (Path(task["_outDir"]) / "note_score.json")), source_type=source_type, note_options=opts)
+        rev = auth.save_note_revision(
+            task_id, int(user["id"]), cleaned, engine="chat-rewrite",
+            model=str((body or {}).get("model") or task.get("noteModel") or ""),
+            options=opts, score=sc, summary=str((body or {}).get("summary") or "AI 问答改写")[:200],
+        )
+        task["noteRevision"] = rev["version"]
+        task["noteRevisionCount"] = rev["version"]
+        _maybe_rerender_longimage(task, cleaned)
+        _update_task_result_note(task, cleaned, sc)
+        try:
+            _refresh_task_zip(task)
+        except Exception:
+            pass
+        with TASKS_LOCK:
+            auth.save_task(task)
+        add_log(task, f"已应用 AI 改写，保存为笔记 v{rev['version']}")
+        return {"ok": True, "task": public_task(task), "revision": _meta_revision(rev), "score": sc}
+
+
+@app.post("/api/tasks/{task_id}/chat")
+async def api_task_chat(task_id: str, request: Request):
+    user = current_user(request)
+    task = _require_task_owner(task_id, user)
+    if not _archive_has_evidence(task):
+        raise HTTPException(400, "当前任务没有已归档证据，无法进行问答")
+    if not llm_service.llm_ready():
+        raise HTTPException(400, "未配置可用的大模型 API Key，暂时无法使用 AI 问答")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    message = str(body.get("message") or "").strip()
+    if not message:
+        raise HTTPException(400, "请输入问题或改写指令")
+    if len(message) > 2000:
+        raise HTTPException(400, "输入内容过长（最多 2000 字）")
+    mode = str(body.get("mode") or "qa").strip().lower()
+    if mode not in ("qa", "rewrite"):
+        mode = "qa"
+    _rate_check(_CHAT_RATE, f"chat:{user['id']}", 30, 600, "AI 问答请求过于频繁，请稍后再试")
+    if auth.count_chat_messages(task_id) >= 200:
+        raise HTTPException(429, "该任务的对话记录已达上限（200 条），请清空对话后继续")
+    history = auth.list_chat_messages(task_id, limit=20)
+    hist_simple = [{"role": m["role"], "content": m["content"]} for m in history]
+    ctx = _task_context_for_note(task)
+    source_type = _task_source_type(task)
+    archive_dir = Path(task["_archiveDir"])
+    try:
+        if mode == "rewrite":
+            current_md = ""
+            if task.get("_notePath") and Path(task["_notePath"]).is_file():
+                current_md = Path(task["_notePath"]).read_text(encoding="utf-8", errors="replace")
+            res = llm_service.rewrite_task_note(
+                archive_dir, source_type, ctx, current_note=current_md, instruction=message, history=hist_simple,
+            )
+            answer = str(res.get("summary") or "已生成改写草稿，请预览后决定是否应用。")
+            meta = {
+                "type": "rewrite", "citations": res.get("citations") or [], "proposedNote": res.get("proposedNote") or "",
+                "model": res.get("model") or "", "usage": res.get("usage") or {}, "cited_refs": res.get("cited_refs") or [],
+            }
+        else:
+            res = llm_service.answer_task_question(archive_dir, source_type, ctx, question=message, history=hist_simple)
+            answer = str(res.get("answer") or "").strip() or "当前材料未提及，无法回答这个问题。"
+            meta = {
+                "type": "qa", "citations": res.get("citations") or [], "model": res.get("model") or "",
+                "usage": res.get("usage") or {}, "cited_refs": res.get("cited_refs") or [],
+            }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        add_log(task, f"AI 问答失败：{str(exc)[:180]}", "lg-error")
+        raise HTTPException(502, f"AI 问答失败：{str(exc)[:240]}")
+    user_row = auth.add_chat_message(task_id, int(user["id"]), "user", message, {"mode": mode})
+    asst_row = auth.add_chat_message(task_id, int(user["id"]), "assistant", answer, meta)
+    return {
+        "ok": True, "mode": mode, "userMessage": user_row, "message": asst_row,
+        "citations": meta.get("citations") or [], "proposedNote": meta.get("proposedNote") or "",
+        "model": meta.get("model") or "", "usage": meta.get("usage") or {},
+    }
+
+
+@app.get("/api/tasks/{task_id}/chat/history")
+def api_task_chat_history(task_id: str, request: Request):
+    user = current_user(request)
+    _require_task_owner(task_id, user)
+    msgs = auth.list_chat_messages(task_id, limit=200)
+    return {"taskId": task_id, "messages": msgs, "count": len(msgs)}
+
+
+@app.delete("/api/tasks/{task_id}/chat")
+def api_task_chat_clear(task_id: str, request: Request):
+    user = current_user(request)
+    _require_task_owner(task_id, user)
+    n = auth.clear_chat_messages(task_id)
+    return {"ok": True, "deleted": n}
 
 
 @app.delete("/api/tasks/{task_id}")
@@ -2525,6 +3055,7 @@ async def api_create_audio_task(
     longimage: bool = Form(False),
     language: str = Form("中文"),
     title: str = Form(""),
+    note_options: str = Form(""),
 ):
     user = current_user(request)
     _check_user_can_create(user)
@@ -2624,6 +3155,7 @@ async def api_create_audio_task(
         "_cancel": False,
         "_seedFastPath": False,
     }
+    _attach_note_options(options, task, _resolve_note_options(note_options, "audio", uid))
     out_dir.mkdir(parents=True, exist_ok=True)
     Path(task["_archiveDir"]).mkdir(parents=True, exist_ok=True)
     try:
@@ -2720,6 +3252,7 @@ async def api_create_web_task(request: Request):
         "_cancel": False,
         "_seedFastPath": False,
     }
+    _attach_note_options(options, task, _resolve_note_options((body or {}).get("note_options"), "article", uid))
     out_dir.mkdir(parents=True, exist_ok=True)
     archive_dir.mkdir(parents=True, exist_ok=True)
     with TASKS_LOCK:
@@ -2832,6 +3365,7 @@ async def api_create_video_task(request: Request):
         "_pipeline": "video-source", "_workDir": str(work_dir), "_outDir": str(out_dir),
         "_archiveDir": str(archive_dir), "_cancel": False, "_seedFastPath": False,
     }
+    _attach_note_options(options, task, _resolve_note_options((body or {}).get("note_options"), "video", uid))
     out_dir.mkdir(parents=True, exist_ok=True)
     archive_dir.mkdir(parents=True, exist_ok=True)
     return _register_task(task, user, f"创建视频任务 {tid} · {pre.get('platform') or ''} · {title}")
@@ -2845,6 +3379,7 @@ async def api_video_upload_task(
     longimage: bool = Form(True),
     language: str = Form("中文"),
     title: str = Form(""),
+    note_options: str = Form(""),
 ):
     user = current_user(request)
     _check_user_can_create(user)
@@ -2900,6 +3435,7 @@ async def api_video_upload_task(
         "_pipeline": "video-source", "_workDir": str(work_dir), "_outDir": str(out_dir), "_archiveDir": str(archive_dir),
         "_uploadPath": str(upload_path), "_cleanupWorkDir": True, "_cancel": False, "_seedFastPath": False,
     }
+    _attach_note_options(options, task, _resolve_note_options(note_options, "video", uid))
     out_dir.mkdir(parents=True, exist_ok=True)
     archive_dir.mkdir(parents=True, exist_ok=True)
     return _register_task(task, user, f"创建视频上传任务 {tid} · {orig_name} · {content.fmt_duration_text(duration)}")
@@ -2914,6 +3450,7 @@ async def api_create_book_task(
     mode: str = Form("完整拆解"),
     note: bool = Form(True),
     longimage: bool = Form(True),
+    note_options: str = Form(""),
 ):
     user = current_user(request)
     _check_user_can_create(user)
@@ -2967,6 +3504,7 @@ async def api_create_book_task(
         "_pipeline": "book", "_workDir": str(work_dir), "_outDir": str(out_dir), "_archiveDir": str(archive_dir),
         "_uploadPath": str(upload_path), "_cleanupWorkDir": True, "_cancel": False, "_seedFastPath": False,
     }
+    _attach_note_options(options, task, _resolve_note_options(note_options, "book", uid))
     out_dir.mkdir(parents=True, exist_ok=True)
     archive_dir.mkdir(parents=True, exist_ok=True)
     return _register_task(task, user, f"创建电子书任务 {tid} · {orig_name} · {mode_val}")
@@ -3037,6 +3575,7 @@ async def api_create_rss_task(request: Request):
         "_pipeline": "rss", "_workDir": str(work_dir), "_outDir": str(out_dir), "_archiveDir": str(archive_dir),
         "_cancel": False, "_seedFastPath": False,
     }
+    _attach_note_options(options, task, _resolve_note_options((body or {}).get("note_options"), "rss", uid))
     out_dir.mkdir(parents=True, exist_ok=True)
     archive_dir.mkdir(parents=True, exist_ok=True)
     return _register_task(task, user, f"创建资讯任务 {tid} · {title} · 最多 {limit} 篇")
@@ -3127,6 +3666,7 @@ async def api_create_community_task(request: Request):
         "_pipeline": "community", "_workDir": str(work_dir), "_outDir": str(out_dir), "_archiveDir": str(archive_dir),
         "_cancel": False, "_seedFastPath": False,
     }
+    _attach_note_options(options, task, _resolve_note_options(body.get("note_options"), "community", uid))
     out_dir.mkdir(parents=True, exist_ok=True)
     archive_dir.mkdir(parents=True, exist_ok=True)
     return _register_task(task, user, f"创建社区任务 {tid} · {pre.get('platform') or ''} · {title}")
@@ -3229,6 +3769,10 @@ async def api_create_bili_task(request: Request):
         "_cancel": False,
         "_seedFastPath": seed_fast,
     }
+    _attach_note_options(
+        options, task,
+        _resolve_note_options((body or {}).get("note_options"), "article" if src["kind"] == "opus" else "video", uid),
+    )
     with TASKS_LOCK:
         _check_user_can_create(user)
         _tasks.insert(0, task)

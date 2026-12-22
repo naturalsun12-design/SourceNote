@@ -47,7 +47,8 @@
 | `server_app/community_service.py` | 社区平台识别、共享 Cookie、正文 / 评论抓取与粘贴兜底 |
 | `server_app/community_qr_service.py` | 知乎 / 微博 / 小红书共享 Cookie 扫码登录与状态轮询 |
 | `server_app/url_utils.py` | 从平台分享文案中提取干净 http(s) 链接（前后端一致规则） |
-| `server_app/llm_service.py` | OpenAI 兼容模型笔记生成与连接测试 |
+| `server_app/llm_service.py` | OpenAI 兼容模型笔记生成（含调控选项、长材料 map-reduce、引用校验）、任务内问答与改写、连接测试 |
+| `server_app/note_options.py` | 笔记调控器选项定义、预设、归一化、长度预算与提示词指导生成 |
 | `server_app/auto_note.py` | 抽取式笔记回退与证据组织 |
 | `server_app/bili_service.py` | B站预检、登录态、环境自检；视频解析由内置 `video_service` 完成，不依赖仓库外脚本 |
 | `server_app/render_long_image.py` | 无头 Chrome 渲染图文长图 |
@@ -143,7 +144,7 @@
 
 | 分类 | 方法与路径 | 说明 |
 |---|---|---|
-| 健康检查 | `GET /api/health` | 返回服务名与版本号（当前 v3.2.0） |
+| 健康检查 | `GET /api/health` | 返回服务名与版本号（当前 v3.3.0） |
 | 认证 | `GET /api/auth/status` | 是否已初始化、是否开放注册、是否需邀请码 |
 | 认证 | `POST /api/auth/register` / `POST /api/auth/login` / `POST /api/auth/logout` | 注册 / 登录 / 退出 |
 | 认证 | `GET /api/auth/me` / `POST /api/auth/change-password` | 当前用户信息 / 修改密码 |
@@ -152,6 +153,11 @@
 | 环境 | `GET /api/env` | 实时环境自检 |
 | 任务 | `GET /api/tasks` / `GET /api/tasks/{id}` / `DELETE /api/tasks/{id}` | 任务列表 / 详情 / 删除 |
 | 任务 | `POST /api/tasks/{id}/cancel` | 取消排队中或执行中的任务 |
+| 笔记调控 | `GET /api/note-options` / `PUT /api/note-preferences` | 获取调控器目录与默认值 / 保存个人默认设置 |
+| 笔记重生成 | `POST /api/tasks/{id}/note/regenerate` | 复用已归档证据按新参数重新生成笔记（限频，失败回退旧笔记） |
+| 版本历史 | `GET /api/tasks/{id}/note/revisions` / `POST /api/tasks/{id}/note/revisions/{version}/restore` | 查看版本（含内容） / 回滚到历史版本 |
+| AI 问答 | `POST /api/tasks/{id}/chat` / `GET /api/tasks/{id}/chat/history` / `DELETE /api/tasks/{id}/chat` | 任务内问答或生成改写草稿 / 历史 / 清空（仅任务所有者） |
+| 应用改写 | `POST /api/tasks/{id}/note/apply` | 应用引用校验通过的改写稿并保存为新版本 |
 | B站 | `POST /api/bili/preflight` / `POST /api/bili/tasks` | 预检 / 提交提取任务 |
 | B站登录 | `POST /api/bili/login/qr` / `GET /api/bili/login/status` | 无头浏览器扫码登录 |
 | 录音 | `POST /api/audio/tasks` | 上传录音并提交转写任务 |

@@ -100,6 +100,36 @@ def init_db() -> None:
                 updated_at TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_tasks_user ON tasks(user_id);
+            CREATE TABLE IF NOT EXISTS note_revisions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id TEXT NOT NULL,
+                user_id INTEGER,
+                version INTEGER NOT NULL,
+                engine TEXT,
+                model TEXT,
+                options_json TEXT,
+                note_md TEXT NOT NULL,
+                score_json TEXT,
+                summary TEXT,
+                created_at TEXT NOT NULL,
+                UNIQUE(task_id, version)
+            );
+            CREATE INDEX IF NOT EXISTS idx_note_revisions_task ON note_revisions(task_id, version);
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id TEXT NOT NULL,
+                user_id INTEGER,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                meta_json TEXT,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_chat_messages_task ON chat_messages(task_id, id);
+            CREATE TABLE IF NOT EXISTS user_prefs (
+                user_id INTEGER PRIMARY KEY,
+                note_options_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
             """
         )
         conn.commit()
@@ -428,6 +458,11 @@ def save_task(t: dict[str, Any]) -> None:
 def delete_task_row(tid: str) -> None:
     with _AUTH_LOCK, _db() as conn:
         conn.execute("DELETE FROM tasks WHERE id=?", (tid,))
+        try:
+            conn.execute("DELETE FROM note_revisions WHERE task_id=?", (tid,))
+            conn.execute("DELETE FROM chat_messages WHERE task_id=?", (tid,))
+        except Exception:
+            pass
 
 def load_all_tasks() -> list[dict[str, Any]]:
     with _db() as conn:
@@ -477,3 +512,147 @@ def import_legacy_json(path: Path) -> int:
         )
         conn.commit()
     return len(rows)
+
+
+# ---------------- note revisions, chat history, user preferences ----------------
+
+def _loads(text: str | None, default: Any = None) -> Any:
+    if not text:
+        return default
+    try:
+        return json.loads(text)
+    except Exception:
+        return default
+
+
+def save_note_revision(
+    task_id: str, user_id: int | None, note_md: str, *,
+    engine: str = "", model: str = "", options: dict[str, Any] | None = None,
+    score: dict[str, Any] | None = None, summary: str = "",
+) -> dict[str, Any]:
+    with _AUTH_LOCK, _db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT COALESCE(MAX(version), 0) AS v FROM note_revisions WHERE task_id=?", (task_id,)).fetchone()
+        version = int(row["v"] or 0) + 1
+        now = now_text()
+        cur = conn.execute(
+            "INSERT INTO note_revisions(task_id,user_id,version,engine,model,options_json,note_md,score_json,summary,created_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (
+                task_id, user_id, version, engine or "", model or "",
+                json.dumps(options or {}, ensure_ascii=False),
+                str(note_md or ""),
+                json.dumps(score or {}, ensure_ascii=False),
+                str(summary or "")[:300], now,
+            ),
+        )
+        conn.commit()
+        return {
+            "id": int(cur.lastrowid), "task_id": task_id, "version": version,
+            "engine": engine or "", "model": model or "", "options": options or {},
+            "note_md": str(note_md or ""), "score": score or {}, "summary": str(summary or ""),
+            "created_at": now,
+        }
+
+
+def list_note_revisions(task_id: str, limit: int = 30) -> list[dict[str, Any]]:
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT id,task_id,version,engine,model,options_json,score_json,summary,created_at,note_md "
+            "FROM note_revisions WHERE task_id=? ORDER BY version DESC LIMIT ?",
+            (task_id, max(1, min(100, int(limit)))),
+        ).fetchall()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        out.append({
+            "id": r["id"], "task_id": r["task_id"], "version": r["version"],
+            "engine": r["engine"] or "", "model": r["model"] or "",
+            "options": _loads(r["options_json"], {}), "score": _loads(r["score_json"], {}),
+            "summary": r["summary"] or "", "created_at": r["created_at"],
+            "note_md": r["note_md"] or "",
+        })
+    return out
+
+
+def get_note_revision(task_id: str, version: int) -> dict[str, Any] | None:
+    with _db() as conn:
+        r = conn.execute(
+            "SELECT id,task_id,version,engine,model,options_json,score_json,summary,created_at,note_md "
+            "FROM note_revisions WHERE task_id=? AND version=?",
+            (task_id, int(version)),
+        ).fetchone()
+    if not r:
+        return None
+    return {
+        "id": r["id"], "task_id": r["task_id"], "version": r["version"],
+        "engine": r["engine"] or "", "model": r["model"] or "",
+        "options": _loads(r["options_json"], {}), "score": _loads(r["score_json"], {}),
+        "summary": r["summary"] or "", "created_at": r["created_at"],
+        "note_md": r["note_md"] or "",
+    }
+
+
+def count_note_revisions(task_id: str) -> int:
+    with _db() as conn:
+        row = conn.execute("SELECT COUNT(*) AS c FROM note_revisions WHERE task_id=?", (task_id,)).fetchone()
+    return int(row["c"] if row else 0)
+
+
+def add_chat_message(task_id: str, user_id: int | None, role: str, content: str, meta: dict[str, Any] | None = None) -> dict[str, Any]:
+    now = now_text()
+    with _AUTH_LOCK, _db() as conn:
+        cur = conn.execute(
+            "INSERT INTO chat_messages(task_id,user_id,role,content,meta_json,created_at) VALUES(?,?,?,?,?,?)",
+            (task_id, user_id, role, str(content or ""), json.dumps(meta or {}, ensure_ascii=False), now),
+        )
+        conn.commit()
+        mid = int(cur.lastrowid)
+    return {"id": mid, "task_id": task_id, "role": role, "content": str(content or ""), "meta": meta or {}, "created_at": now}
+
+
+def list_chat_messages(task_id: str, limit: int = 80) -> list[dict[str, Any]]:
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT id,task_id,role,content,meta_json,created_at FROM chat_messages WHERE task_id=? ORDER BY id DESC LIMIT ?",
+            (task_id, max(1, min(300, int(limit)))),
+        ).fetchall()
+    out: list[dict[str, Any]] = []
+    for r in reversed(rows):
+        out.append({
+            "id": r["id"], "task_id": r["task_id"], "role": r["role"],
+            "content": r["content"] or "", "meta": _loads(r["meta_json"], {}),
+            "created_at": r["created_at"],
+        })
+    return out
+
+
+def count_chat_messages(task_id: str) -> int:
+    with _db() as conn:
+        row = conn.execute("SELECT COUNT(*) AS c FROM chat_messages WHERE task_id=?", (task_id,)).fetchone()
+    return int(row["c"] if row else 0)
+
+
+def clear_chat_messages(task_id: str) -> int:
+    with _AUTH_LOCK, _db() as conn:
+        cur = conn.execute("DELETE FROM chat_messages WHERE task_id=?", (task_id,))
+        conn.commit()
+        return int(cur.rowcount or 0)
+
+
+def get_user_note_preferences(user_id: int) -> dict[str, Any] | None:
+    with _db() as conn:
+        row = conn.execute("SELECT note_options_json FROM user_prefs WHERE user_id=?", (int(user_id),)).fetchone()
+    if not row:
+        return None
+    val = _loads(row["note_options_json"], None)
+    return val if isinstance(val, dict) else None
+
+
+def set_user_note_preferences(user_id: int, options: dict[str, Any]) -> None:
+    with _AUTH_LOCK, _db() as conn:
+        conn.execute(
+            "INSERT INTO user_prefs(user_id,note_options_json,updated_at) VALUES(?,?,?) "
+            "ON CONFLICT(user_id) DO UPDATE SET note_options_json=excluded.note_options_json, updated_at=excluded.updated_at",
+            (int(user_id), json.dumps(options or {}, ensure_ascii=False), now_text()),
+        )
+        conn.commit()

@@ -18,6 +18,7 @@ from bs4 import BeautifulSoup
 
 import auto_note
 import llm_service
+import note_options as note_opt
 import url_utils
 
 ALLOWED_AUDIO_EXTS = {
@@ -119,11 +120,19 @@ def build_budget(title: str, content_chars: int, evidence_count: int, *, duratio
     }
 
 
-def score_note_md(markdown: str, budget: dict[str, Any], *, note_path: Path | None = None, archive_dir: Path | None = None) -> dict[str, Any]:
+def score_note_md(
+    markdown: str, budget: dict[str, Any], *, note_path: Path | None = None,
+    archive_dir: Path | None = None, options: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     actual = auto_note.visible_chars(markdown)
     low = int(budget.get("recommended_note_chars_min") or 0)
     high = int(budget.get("recommended_note_chars_max") or 0)
-    status = "too_short" if actual < low else ("too_long" if actual > high else "ok")
+    char_status = "too_short" if actual < low else ("too_long" if actual > high else "ok")
+    opts = options or budget.get("note_options")
+    if isinstance(opts, dict):
+        opts = note_opt.normalize(opts, str(budget.get("source_type") or "article"))
+    else:
+        opts = None
     body = "\n".join(
         ln for ln in markdown.splitlines()
         if not re.match(r"^\s*\[\d{1,3}\]:", ln)
@@ -134,15 +143,119 @@ def score_note_md(markdown: str, budget: dict[str, Any], *, note_path: Path | No
     content_chars = int(budget.get("content_chars") or budget.get("subtitle_chars") or 0)
     duration_minutes = float(budget.get("duration_minutes") or 0)
     reading = float(budget.get("reading_minutes_estimate") or 0)
+
+    # ---- quality metrics beyond length ----
+    meaningful: list[str] = []
+    for ln in body.splitlines():
+        s = ln.strip()
+        if not s or s.startswith("#") or s.startswith(">"):
+            continue
+        s = re.sub(r"\[(\d{1,3})\]", "", s)
+        s = re.sub(r"^\s*(?:[-*]|\d+[.、)]|>\s*)\s*", "", s)
+        s = re.sub(r"\*\*要点\s*\d+\*\*\s*[：:]?", "", s)
+        norm = re.sub(r"\s+", "", s)
+        if len(norm) >= 10:
+            meaningful.append(norm)
+    dup_count = max(0, len(meaningful) - len(set(meaningful)))
+    duplicate_rate = round(dup_count / len(meaningful), 4) if meaningful else 0.0
+
+    present_sections: list[str] = []
+    missing_sections: list[str] = []
+    section_coverage = 1.0
+    if opts:
+        present_sections, missing_sections = note_opt.section_presence(markdown, opts)
+        expected_n = max(1, len(opts.get("sections") or []))
+        section_coverage = round(len(present_sections) / expected_n, 4)
+
+    def _section_text(sid: str) -> str:
+        pat = note_opt.SECTION_MATCHERS.get(sid)
+        if not pat:
+            return ""
+        lines = markdown.splitlines()
+        collecting = False
+        out: list[str] = []
+        for ln in lines:
+            if re.match(r"^\s*##\s+", ln):
+                if collecting:
+                    break
+                if re.search(pat, ln, flags=re.I):
+                    collecting = True
+                continue
+            if collecting:
+                out.append(ln)
+        return "\n".join(out)
+
+    quiz_text = _section_text("quiz")
+    quiz_count = len(re.findall(r"(?m)^\s*\d+[.、)]", quiz_text)) if quiz_text else 0
+    actions_text = _section_text("actions")
+    action_items = len(re.findall(r"(?m)^\s*(?:[-*]|\d+[.、)])\s+", actions_text)) if actions_text else 0
+
+    must_include_hits: list[str] = []
+    must_include_missing: list[str] = []
+    if opts:
+        body_lower = body.lower()
+        for item in opts.get("must_include") or []:
+            if str(item).lower() in body_lower:
+                must_include_hits.append(item)
+            else:
+                must_include_missing.append(item)
+    must_exclude_hits: list[str] = []
+    if opts:
+        body_lower = body.lower()
+        for item in opts.get("must_exclude") or []:
+            if str(item).lower() in body_lower:
+                must_exclude_hits.append(item)
+
+    issues: list[dict[str, str]] = []
+    if char_status == "too_short":
+        issues.append({"level": "warn", "code": "too_short", "message": f"笔记字数偏少（{actual} < {low}）"})
+    elif char_status == "too_long":
+        issues.append({"level": "warn", "code": "too_long", "message": f"笔记字数偏多（{actual} > {high}）"})
+    if duplicate_rate > 0.12:
+        issues.append({"level": "fail", "code": "duplicate_high", "message": f"重复内容偏多（重复行占比 {round(duplicate_rate*100)}%）"})
+    elif duplicate_rate > 0.05:
+        issues.append({"level": "warn", "code": "duplicate", "message": f"存在少量重复行（{round(duplicate_rate*100)}%）"})
+    if opts and missing_sections:
+        lvl = "fail" if len(missing_sections) > max(1, len(opts.get("sections") or []) // 2) else "warn"
+        issues.append({"level": lvl, "code": "missing_sections", "message": "缺少所选章节：" + "、".join(missing_sections)})
+    if must_include_missing:
+        issues.append({"level": "fail", "code": "must_include_missing", "message": "未覆盖必含内容：" + "、".join(must_include_missing)})
+    if must_exclude_hits:
+        issues.append({"level": "fail", "code": "must_exclude_hit", "message": "包含要求排除的内容：" + "、".join(must_exclude_hits)})
+    if opts and "quiz" in (opts.get("sections") or []) and quiz_count < 3:
+        issues.append({"level": "warn", "code": "quiz_weak", "message": f"自测题数量偏少（{quiz_count} 题）"})
+    if opts and "actions" in (opts.get("sections") or []) and action_items < 2:
+        issues.append({"level": "warn", "code": "action_weak", "message": "可执行清单条目偏少或未列成动作"})
+
+    has_fail = any(x["level"] == "fail" for x in issues)
+    has_warn = any(x["level"] == "warn" for x in issues)
+    quality_status = "fail" if has_fail else ("warn" if has_warn else "ok")
+    quality_multiplier = 1.0 if quality_status == "ok" else (0.9 if quality_status == "warn" else 0.75)
+
     out: dict[str, Any] = {
         "actual_note_chars": actual,
         "base_note_chars_min": budget.get("base_note_chars_min"),
         "base_note_chars_max": budget.get("base_note_chars_max"),
         "recommended_note_chars_min": low,
         "recommended_note_chars_max": high,
-        "status": status,
-        "quality_multiplier": budget.get("quality_multiplier"),
+        "status": quality_status,
+        "char_status": char_status,
+        "quality_status": quality_status,
+        "issues": issues,
+        "quality_multiplier": quality_multiplier,
         "quality_metrics": budget.get("quality_metrics"),
+        "duplicate_line_ratio": duplicate_rate,
+        "duplicate_lines": dup_count,
+        "section_coverage": section_coverage,
+        "sections_present": present_sections,
+        "sections_missing": missing_sections,
+        "must_include_hits": must_include_hits,
+        "must_include_missing": must_include_missing,
+        "must_exclude_hits": must_exclude_hits,
+        "quiz_count": quiz_count,
+        "action_items_count": action_items,
+        "note_options": opts or {},
+        "note_options_summary": note_opt.option_summary(opts) if opts else "",
         "actual_compression_ratio": round(actual / content_chars, 4) if content_chars else None,
         "target_compression_ratio_min": budget.get("target_compression_ratio_min"),
         "target_compression_ratio_max": budget.get("target_compression_ratio_max"),
@@ -810,6 +923,61 @@ def write_article_archive(archive_dir: Path, article: dict[str, Any]) -> dict[st
 
 # ---------------- unified note generation ----------------
 
+def cleanup_note_markdown(markdown: str, options: dict[str, Any] | None = None) -> str:
+    """Remove duplicate lines/headings produced by models while keeping citations intact."""
+    text = str(markdown or "").replace("\r\n", "\n")
+    out: list[str] = []
+    seen_h2: set[str] = set()
+    seen_lines: set[str] = set()
+    in_evidence_index = False
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        h2 = re.match(r"^\s*##\s+(.+?)\s*$", line)
+        if h2:
+            title = re.sub(r"[^\w\u4e00-\u9fff]+", "", h2.group(1)).lower()
+            in_evidence_index = ("证据索引" in title)
+            if title and title in seen_h2:
+                # Collapse repeated section headings; keep following unique content.
+                continue
+            seen_h2.add(title)
+            out.append(line)
+            continue
+        if re.match(r"^\s*#\s+", line):
+            in_evidence_index = False
+            out.append(line)
+            continue
+        if in_evidence_index:
+            out.append(line)
+            continue
+        stripped = line.strip()
+        if stripped and not stripped.startswith(">") and not stripped.startswith("|") and not stripped.startswith("```"):
+            norm = re.sub(r"\[(\d{1,3})\]", "", stripped)
+            norm = re.sub(r"^\s*(?:[-*]|\d+[.、)])\s*", "", norm)
+            norm = re.sub(r"\*\*要点\s*\d+\*\*\s*[：:]?", "", norm)
+            norm = re.sub(r"[\s*_`]+", "", norm)
+            if len(norm) >= 10:
+                if norm in seen_lines:
+                    continue
+                seen_lines.add(norm)
+        out.append(line)
+    # Rebuild to remove empty sections and excess blank lines.
+    cleaned = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip() + "\n"
+    # Drop heading blocks that became empty.
+    lines = cleaned.splitlines()
+    final: list[str] = []
+    for i, ln in enumerate(lines):
+        if re.match(r"^\s*##\s+", ln):
+            nxt = ""
+            for j in range(i + 1, len(lines)):
+                if lines[j].strip():
+                    nxt = lines[j].strip()
+                    break
+            if not nxt or re.match(r"^#{1,3}\s+", nxt):
+                continue
+        final.append(ln)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(final)).strip() + "\n"
+
+
 def generate_note(
     archive_dir: Path,
     out_dir: Path,
@@ -818,10 +986,17 @@ def generate_note(
     source_type: str,
     context: dict[str, Any] | None = None,
     log_fn: Callable[..., None] | None = None,
+    note_options: dict[str, Any] | None = None,
 ) -> tuple[Path, dict[str, Any]]:
     """Generate the note with LLM when available; fall back to auto_note on any failure."""
     out_dir.mkdir(parents=True, exist_ok=True)
     ctx = context or {}
+    opts = note_opt.normalize(note_options, source_type)
+    try:
+        (archive_dir / "metadata").mkdir(parents=True, exist_ok=True)
+        _write_json(archive_dir / "metadata" / "note_options.json", opts)
+    except Exception:
+        pass
     note_path = out_dir / "学习笔记.md"
     engine = "extractive"
     model_name = ""
@@ -829,24 +1004,27 @@ def generate_note(
     info: dict[str, Any] = {}
     if llm_service.llm_ready():
         if log_fn:
-            log_fn("正在调用 DeepSeek 生成证据化学习笔记…")
+            log_fn(f"正在调用大模型生成个性化学习笔记（{note_opt.option_summary(opts)}）…")
         try:
-            res = llm_service.generate_llm_note(archive_dir, source_type, ctx)
-            note_path.write_text(res["markdown"], encoding="utf-8")
+            res = llm_service.generate_llm_note(archive_dir, source_type, ctx, note_options=opts)
+            md = cleanup_note_markdown(res["markdown"], opts)
+            note_path.write_text(md, encoding="utf-8")
             engine = "llm"
             model_name = res.get("model") or ""
             usage = res.get("usage") or {}
             info = {
                 "low": int(res["budget"].get("recommended_note_chars_min") or 0),
                 "high": int(res["budget"].get("recommended_note_chars_max") or 0),
-                "actual_chars": auto_note.visible_chars(res["markdown"]),
+                "actual_chars": auto_note.visible_chars(md),
                 "evidence_count": int(res["budget"].get("all_evidence_blocks") or 0),
                 "cited_refs": len(res.get("cited_refs") or []),
+                "map_reduce": res.get("map_reduce") or {},
             }
             if log_fn:
+                extra = " · 长材料分块压缩" if info["map_reduce"].get("map_reduce") else ""
                 log_fn(
                     f"AI 笔记已生成（{model_name}）· {info['actual_chars']} 字 · "
-                    f"引用 {info['cited_refs']} 处证据 · tokens {usage.get('total_tokens', '—')}"
+                    f"引用 {info['cited_refs']} 处证据{extra} · tokens {usage.get('total_tokens', '—')}"
                 )
         except Exception as exc:
             llm_error = str(exc)
@@ -859,7 +1037,10 @@ def generate_note(
         try:
             np, ainfo = auto_note.write_note(archive_dir, work_dir, note_path)
             note_path = np
+            md_fb = cleanup_note_markdown(note_path.read_text(encoding="utf-8", errors="replace"), opts)
+            note_path.write_text(md_fb, encoding="utf-8")
             info = ainfo or {}
+            info["actual_chars"] = auto_note.visible_chars(md_fb)
         except Exception as exc:
             if log_fn:
                 log_fn(f"抽取式笔记生成失败：{exc}", "lg-error")
@@ -884,20 +1065,35 @@ def generate_note(
         "evidence_count": info.get("evidence_count") or 0,
         "low": info.get("low") or 0,
         "high": info.get("high") or 0,
+        "note_options": opts,
+        "map_reduce": info.get("map_reduce") or {},
     }
     _write_json(archive_dir / "metadata" / "note_engine.json", status)
     return note_path, status
 
 
-def write_score(archive_dir: Path, note_path: Path, out_path: Path, *, source_type: str = "") -> dict[str, Any]:
+def write_score(
+    archive_dir: Path, note_path: Path, out_path: Path, *, source_type: str = "",
+    note_options: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     bp = archive_dir / "metadata" / "note_budget.json"
     budget: dict[str, Any] = {}
     try:
         budget = json.loads(bp.read_text(encoding="utf-8"))
     except Exception:
         pass
+    if source_type:
+        budget.setdefault("source_type", source_type)
+    opts = note_options
+    if opts is None:
+        try:
+            opts = json.loads((archive_dir / "metadata" / "note_options.json").read_text(encoding="utf-8"))
+        except Exception:
+            opts = None
+    if opts:
+        budget = note_opt.apply_to_budget(budget, note_opt.normalize(opts, source_type or str(budget.get("source_type") or "article")))
     md = note_path.read_text(encoding="utf-8", errors="replace") if note_path.exists() else ""
-    sc = score_note_md(md, budget, note_path=note_path, archive_dir=archive_dir)
+    sc = score_note_md(md, budget, note_path=note_path, archive_dir=archive_dir, options=opts)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(sc, ensure_ascii=False, indent=2), encoding="utf-8")
     _write_json(archive_dir / "metadata" / "note_score.json", sc)

@@ -3,7 +3,7 @@
 > 把多源内容，变成可追溯、可验收的学习笔记。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-v3.2.0-blue.svg)](docs/CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v3.3.0-blue.svg)](docs/CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688.svg)](https://fastapi.tiangolo.com/)
 
@@ -19,7 +19,8 @@ SourceNote 是一个插件化的多用户 AI 内容学习工作台。它把视�
 
 - **多源输入**：B站、网页 / 公众号、录音、视频 / 播客、电子书、RSS、问答社区统一接入。
 - **证据化笔记**：观点带 `[1]` 类证据编号，可在原文 / 转写稿中回查；DeepSeek 失败时自动回退抽取式笔记。
-- **验收与导出**：自动检查字数、压缩比与证据覆盖率，输出 Markdown、长图 PNG、评分与完整 ZIP。
+- **可调控笔记**：输出方向、风格、深度、长度、必含 / 排除项与章节结构可调；支持复用已归档证据重新生成、版本历史回滚与任务内 AI 问答 / 改写。
+- **验收与导出**：自动检查字数、压缩比、证据覆盖率、重复内容与章节完整度，输出 Markdown、长图 PNG、评分与完整 ZIP。
 - **多用户与运营**：账号隔离、配额、邀请码、任务中心、环境自检与管理后台。
 - **插件化扩展**：插件 Manifest 驱动功能卡片与表单，已内置 7 类可用来源和 5 个预留插件。
 - **分享文案识别**：粘贴平台分享文案时自动提取其中的 `http://` / `https://` 链接，清理前后中文、表情与标点。
@@ -77,7 +78,7 @@ python3 -m uvicorn main:app --host 127.0.0.1 --port 8765
 
 - [架构与 API 说明](docs/ARCHITECTURE.md)：核心流程、后端模块、插件机制、API 概览与已知限制
 - [部署与开发指南](docs/DEPLOYMENT.md)：本地运行、构建、通用服务器部署与环境变量
-- [版本记录](docs/CHANGELOG.md)：v3.2.0 及历史版本更新
+- [版本记录](docs/CHANGELOG.md)：v3.3.0 及历史版本更新
 
 ## 参考项目与致谢
 

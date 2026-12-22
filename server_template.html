@@ -473,6 +473,90 @@ main{margin-left:224px;min-height:100vh;padding:0 34px 60px}
 .preview-longimg .md-preview h3{font-size:16px;margin-top:18px}
 .preview-longimg-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12.5px;color:var(--muted);padding-bottom:14px;border-bottom:1px solid var(--line-soft)}
 .preview-longimg-cover{padding:10px 12px;border-radius:12px;background:#f5f8ff;border:1px solid #e1e9ff;color:var(--blue-deep);font-size:12.5px;font-weight:700;margin-top:14px;line-height:1.7}
+/* ===== 笔记调控器 / 质量提示 / 版本历史 / AI 问答 ===== */
+.note-opt{margin:16px 0 4px;border:1px solid var(--blue-line);border-radius:14px;background:linear-gradient(180deg,#f8fbff,#fff);overflow:hidden}
+.note-opt>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:12px 14px;font-size:13px;font-weight:800;color:var(--ink);user-select:none}
+.note-opt>summary::-webkit-details-marker{display:none}
+.note-opt>summary::after{content:'▾';margin-left:auto;color:var(--muted);transition:transform .15s}
+.note-opt[open]>summary::after{transform:rotate(180deg)}
+.note-opt>summary:hover{background:#f1f6ff}
+.note-opt-title{flex-shrink:0}
+.note-opt-sum{font-weight:500;font-size:12px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.note-opt-body{padding:4px 14px 14px;border-top:1px dashed var(--line)}
+.note-preset-row{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0 14px}
+.note-preset{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 11px;font-size:12px;font-weight:600;color:var(--sub);cursor:pointer;transition:all .15s;font-family:inherit}
+.note-preset:hover{border-color:#9db8ff;color:#2451c7;background:#f5f9ff}
+.note-preset.active{background:#1f4fd6;border-color:#1f4fd6;color:#fff;box-shadow:0 3px 10px rgba(31,79,214,.22)}
+.note-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px 12px}
+.note-grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
+.note-opt-body .field{margin-bottom:10px}
+.note-opt-body .field label{font-size:11.5px;font-weight:700;color:var(--sub);display:block;margin-bottom:5px}
+.note-opt-body .field select,.note-opt-body .field input,.note-opt-body .field textarea{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:12.5px;background:#fff;font-family:inherit;color:var(--ink)}
+.note-opt-body .field select:focus,.note-opt-body .field input:focus,.note-opt-body .field textarea:focus{outline:none;border-color:#7aa2ff;box-shadow:0 0 0 3px rgba(45,106,255,.12)}
+.note-sec-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px 8px}
+.note-sec-check{display:flex !important;align-items:center;gap:6px;margin:0 !important;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:12px;font-weight:500 !important;color:var(--ink) !important;cursor:pointer}
+.note-sec-check input{width:auto !important;margin:0;accent-color:#1f4fd6}
+.note-modal-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+.note-modal-foot{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.note-gen-progress{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--blue-line);background:var(--blue-soft);border-radius:12px;margin-bottom:12px;font-size:12.5px;line-height:1.65;color:#25427e}
+.note-gen-progress .spinner{flex-shrink:0;margin-top:2px}
+.note-gen-progress p{margin:4px 0 0;color:var(--sub)}
+.quality-issues{margin:0 0 14px;padding:10px 12px;border:1px solid #fde3b8;background:#fffbf3;border-radius:12px;display:flex;flex-direction:column;gap:6px}
+.qi-row{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:1.6;color:#7a4a06}
+.qi-row.qi-fail{color:#a12a2a}
+.qi-row.qi-ok{color:#146c43}
+.qi-row>span:first-child{flex-shrink:0}
+.rev-list{display:flex;flex-direction:column;gap:10px}
+.rev-card{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fff}
+.rev-card.rev-current{border-color:#9db8ff;background:#f7faff;box-shadow:0 4px 14px rgba(45,106,255,.08)}
+.rev-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:6px;font-size:13px}
+.rev-meta{font-size:12px;color:var(--sub);line-height:1.65;margin-top:3px;word-break:break-word}
+.rev-actions{display:flex;gap:12px;margin-top:7px}
+.rev-preview{margin:10px 0 0;padding:10px 12px;background:#f8fafc;border:1px solid var(--line);border-radius:10px;font-size:12px;line-height:1.65;white-space:pre-wrap;word-break:break-word;max-height:260px;overflow:auto;font-family:inherit;color:var(--sub)}
+.chat-drawer{position:fixed;right:20px;bottom:18px;width:min(430px,94vw);height:min(640px,78vh);background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:0 18px 50px rgba(15,23,42,.22);display:flex;flex-direction:column;z-index:1200;overflow:hidden}
+.chat-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:12px 14px 9px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#f7faff,#fff)}
+.chat-head b{font-size:14px;display:block}
+.chat-head small{font-size:11px;color:var(--muted);display:block;margin-top:2px;line-height:1.4}
+.chat-close{border:none;background:#f1f5f9;width:24px;height:24px;border-radius:8px;font-size:16px;line-height:1;cursor:pointer;color:var(--sub)}
+.chat-modes{display:flex;align-items:center;gap:6px;padding:7px 12px;border-bottom:1px solid var(--line);background:#fbfdff}
+.chat-mode{border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 10px;font-size:11.5px;font-weight:600;color:var(--sub);cursor:pointer;font-family:inherit}
+.chat-mode.active{background:#1f4fd6;border-color:#1f4fd6;color:#fff}
+.chat-messages{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;background:#f8fafc}
+.chat-empty{text-align:center;padding:26px 14px;color:var(--sub);font-size:12.5px;line-height:1.7}
+.chat-empty .emoji{font-size:26px;margin-bottom:6px}
+.chat-empty b{color:var(--ink);display:block;margin-bottom:4px}
+.chat-empty p{margin:0}
+.chat-msg{display:flex;gap:7px;align-items:flex-start;max-width:100%}
+.chat-user{justify-content:flex-end}
+.chat-user .chat-bubble{background:#1f4fd6;color:#fff;border-radius:14px 14px 4px 14px;padding:8px 11px;font-size:12.5px;line-height:1.65;white-space:pre-wrap;word-break:break-word;max-width:88%}
+.chat-assistant .chat-bubble{background:#fff;border:1px solid var(--line);border-radius:14px 14px 14px 4px;padding:9px 11px;font-size:12.5px;line-height:1.7;color:var(--ink);max-width:90%;min-width:0;overflow-wrap:anywhere}
+.chat-avatar{width:24px;height:24px;border-radius:8px;background:#1f4fd6;color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;flex-shrink:0;margin-top:2px}
+.chat-md{font-size:12.5px;line-height:1.7}
+.chat-md p{margin:0 0 7px}.chat-md p:last-child{margin-bottom:0}
+.chat-md h1,.chat-md h2,.chat-md h3,.chat-md h4{font-size:13px;margin:8px 0 4px}
+.chat-md ul,.chat-md ol{margin:4px 0 7px;padding-left:18px}
+.chat-md code{font-size:11.5px;background:#f1f5f9;border-radius:4px;padding:1px 4px}
+.chat-md pre{overflow:auto;background:#0f172a;color:#e2e8f0;border-radius:8px;padding:8px;font-size:11px}
+.chat-md blockquote{margin:6px 0;padding:4px 9px;border-left:3px solid #9db8ff;background:#f5f9ff;color:var(--sub)}
+.chat-cites{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.chat-cite{font-size:10.5px;background:#eef4ff;color:#25427e;border:1px solid #d5e3ff;border-radius:6px;padding:2px 6px;text-decoration:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-cite:hover{background:#dfeaff}
+.chat-rewrite-tag{font-size:10.5px;font-weight:700;color:#1f4fd6;background:#eef4ff;border-radius:6px;display:inline-block;padding:2px 7px;margin-bottom:6px}
+.chat-rewrite-preview{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:9px;padding:8px 9px;background:#fbfdff}
+.chat-rewrite-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:9px;padding-top:8px;border-top:1px dashed var(--line)}
+.chat-error{font-size:12px;color:#a12a2a;background:#fff1f1;border:1px solid #ffd5d5;border-radius:9px;padding:8px 10px}
+.chat-typing{font-size:11.5px;color:var(--muted);text-align:center;padding:4px}
+.chat-suggest{display:flex;gap:6px;flex-wrap:wrap;padding:7px 10px;border-top:1px solid var(--line);background:#fbfdff;max-height:72px;overflow:auto}
+.chat-suggest-btn{font-size:11px;padding:4px 8px;border:1px solid var(--line);border-radius:999px;background:#fff;white-space:nowrap}
+.chat-input-row{display:flex;gap:7px;padding:8px 10px 4px;align-items:flex-end;background:#fff}
+.chat-input-row textarea{flex:1;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12.5px;line-height:1.55;resize:none;font-family:inherit;min-width:0}
+.chat-input-row textarea:focus{outline:none;border-color:#7aa2ff;box-shadow:0 0 0 3px rgba(45,106,255,.12)}
+.chat-input-row .btn{flex-shrink:0;padding:8px 12px;font-size:12px}
+.chat-hint{font-size:10.5px;color:var(--muted);padding:2px 12px 9px;background:#fff}
+@media (max-width: 700px){
+  .note-grid2{grid-template-columns:1fr}
+  .chat-drawer{right:8px;left:8px;width:auto;bottom:8px;height:70vh}
+}
 </style>
 </head>
 <body>
@@ -510,6 +594,31 @@ let SAMPLE_PREFLIGHT = __PREFLIGHT_JSON__;
 let LONG_IMAGE_URL = __LONG_IMAGE_URL__;
 let BUILTIN_PLUGINS = __BUILTIN_PLUGINS_JSON__;
 let ENV_DATA = __ENV_DATA_JSON__;
+let NOTE_CATALOG = null;
+let NOTE_USER_DEFAULTS = null;
+let NOTE_DEFAULTS_BY_SOURCE = null;
+const NOTE_CHOICE_FALLBACK = {
+  purposes:[['quick','快速了解'],['study','系统学习'],['exam','考试复习'],['lecture','教学讲义'],['report','工作汇报'],['action','行动指南'],['research','深度研究']],
+  styles:[['academic','学术严谨'],['plain','通俗口语'],['minimal','极简要点'],['mentor','导师讲解'],['checklist','清单体'],['qa','问答体']],
+  depths:[['summary','摘要'],['standard','标准'],['deep','深度拆解']],
+  lengths:[['short','短（约 350–800 字）'],['medium','中（约 850–1800 字）'],['long','长（约 1700–3300 字）'],['custom','自定义字数']],
+  audiences:[['general','普通读者'],['student','学生'],['exam','备考者'],['professional','职场人'],['teacher','教师 / 讲师'],['researcher','研究者'],['beginner','新手']],
+  languages:[['zh','简体中文'],['en','English'],['bilingual','中文为主 + 英文术语']],
+  evidenceModes:[['strong','严格证据：关键论断逐句标注'],['compact','精简标注：关键结论标注即可']]
+};
+const NOTE_PRESET_FALLBACK = [
+  {id:'quick',name:'快速了解',icon:'⚡',purpose:'quick',style:'minimal',depth:'summary',length:'short',audience:'general',language:'zh',evidence_mode:'compact',focus:'',sections:['overview','key_points','actions']},
+  {id:'study',name:'学习笔记（默认）',icon:'📚',purpose:'study',style:'mentor',depth:'standard',length:'medium',audience:'student',language:'zh',evidence_mode:'strong',focus:'',sections:['overview','key_points','outline','details','actions','quiz','coverage']},
+  {id:'exam',name:'考试复习',icon:'🎯',purpose:'exam',style:'academic',depth:'deep',length:'medium',audience:'exam',language:'zh',evidence_mode:'strong',focus:'考点、定义、易错点与记忆线索',sections:['overview','key_points','outline','details','terms','quiz','coverage']},
+  {id:'action',name:'行动指南',icon:'🛠️',purpose:'action',style:'checklist',depth:'standard',length:'medium',audience:'professional',language:'zh',evidence_mode:'strong',focus:'可执行方法、步骤、条件与避坑',sections:['overview','key_points','actions','cases','critique','coverage']},
+  {id:'deep',name:'深度拆解',icon:'🔬',purpose:'research',style:'academic',depth:'deep',length:'long',audience:'researcher',language:'zh',evidence_mode:'strong',focus:'',sections:['overview','key_points','outline','details','cases','quotes','terms','critique','actions','quiz','coverage']}
+];
+const NOTE_SECTION_FALLBACK = [
+  {id:'overview',icon:'🎯',label:'内容概览'},{id:'key_points',icon:'🧠',label:'核心观点'},{id:'outline',icon:'🗺️',label:'内容脉络'},
+  {id:'details',icon:'🔍',label:'关键细节'},{id:'cases',icon:'📎',label:'案例与例证'},{id:'quotes',icon:'💬',label:'原话金句'},
+  {id:'actions',icon:'🛠️',label:'可执行清单'},{id:'quiz',icon:'❓',label:'自测题'},{id:'terms',icon:'📖',label:'术语表'},
+  {id:'critique',icon:'🧐',label:'争议与局限'},{id:'coverage',icon:'📌',label:'覆盖与来源'}
+];
 let PREVIEW_SAMPLES = window.__PREVIEW_SAMPLES__ || {};
 let previewTimer = null;
 let SERVER_MODE = false;
@@ -631,7 +740,9 @@ async function bootstrapServer(){
     if(data.env) ENV_DATA = data.env;
     if(Array.isArray(data.tasks)) SERVER_TASKS = data.tasks;
     LOGGED_IN = !!data.logged_in;
+    if(data.noteOptions){ NOTE_CATALOG = data.noteOptions; NOTE_USER_DEFAULTS = data.userNoteDefaults || null; NOTE_DEFAULTS_BY_SOURCE = data.noteOptions.defaultsBySource || null; }
     if(data.seed && data.seed.noteMd){ NOTE_MD = data.seed.noteMd; SUBTITLE_TXT = data.seed.subtitleTxt || SUBTITLE_TXT; SAMPLE_SCORE = data.seed.score || SAMPLE_SCORE; SAMPLE_PREFLIGHT = data.seed.preflight || SAMPLE_PREFLIGHT; }
+    try{ const no = await apiJSON('/api/note-options'); if(no && no.catalog){ NOTE_CATALOG = no.catalog; NOTE_USER_DEFAULTS = no.userDefaults || null; NOTE_DEFAULTS_BY_SOURCE = no.defaultsBySource || NOTE_DEFAULTS_BY_SOURCE; } }catch(e){}
     return true;
   }catch(e){ if(e && e.status === 401) return false; SERVER_MODE = false; return false; }
 }
@@ -791,6 +902,106 @@ function defaultForm(plugin){
   return f;
 }
 
+/* ================= 笔记调控器 ================= */
+function sourceTypeForPlugin(id){ return {'audio-note':'audio','web-article':'article','video-note':'video','book-note':'book','rss-news':'rss','community-note':'community','bilibili-extract':'video'}[id] || 'article'; }
+function noteChoiceList(key){
+  const c = NOTE_CATALOG && NOTE_CATALOG.choices && NOTE_CATALOG.choices[key];
+  if(Array.isArray(c)) return c.map(x=>[x.value, x.label]);
+  return NOTE_CHOICE_FALLBACK[key] || [];
+}
+function notePresets(){ return (NOTE_CATALOG && Array.isArray(NOTE_CATALOG.presets)) ? NOTE_CATALOG.presets : NOTE_PRESET_FALLBACK; }
+function noteSections(){ return (NOTE_CATALOG && Array.isArray(NOTE_CATALOG.sections)) ? NOTE_CATALOG.sections : NOTE_SECTION_FALLBACK; }
+function noteChoiceLabel(key, val){ const it = noteChoiceList(key).find(x=>x[0]===val); return it ? it[1] : val; }
+function cloneNoteOptions(o){ try{ return JSON.parse(JSON.stringify(o||{})); }catch(e){ return Object.assign({}, o||{}); } }
+function defaultNoteOptions(src){
+  if(NOTE_USER_DEFAULTS) return cloneNoteOptions(NOTE_USER_DEFAULTS);
+  if(NOTE_DEFAULTS_BY_SOURCE && NOTE_DEFAULTS_BY_SOURCE[src]) return cloneNoteOptions(NOTE_DEFAULTS_BY_SOURCE[src]);
+  if(NOTE_CATALOG && NOTE_CATALOG.defaults) return cloneNoteOptions(NOTE_CATALOG.defaults);
+  return {preset:'study',purpose:'study',style:'mentor',depth:'standard',length:'medium',target_chars:1300,audience:'student',language:'zh',evidence_mode:'strong',focus:'',must_include:[],must_exclude:[],custom_prompt:'',sections:['overview','key_points','outline','details','actions','quiz','coverage']};
+}
+function noteSummary(o){
+  o = o || {}; const l = o.length || 'medium';
+  const lens = l==='short' ? '约 350–800 字' : l==='long' ? '约 1700–3300 字' : l==='custom' ? `自定义约 ${o.target_chars||1200} 字` : '约 850–1800 字';
+  return `${noteChoiceLabel('purposes', o.purpose||'study')} · ${noteChoiceLabel('depths', o.depth||'standard')} · ${noteChoiceLabel('styles', o.style||'mentor')} · ${lens}`;
+}
+function getRunnerNoteOptions(){
+  const r = S.runner; if(!r) return defaultNoteOptions('article');
+  if(!r.noteOptions) r.noteOptions = defaultNoteOptions(sourceTypeForPlugin(S.pluginId));
+  if(!Array.isArray(r.noteOptions.sections)) r.noteOptions.sections = defaultNoteOptions(sourceTypeForPlugin(S.pluginId)).sections || [];
+  return r.noteOptions;
+}
+function noteDraft(mode){ return mode==='runner' ? getRunnerNoteOptions() : ((S.noteModal && S.noteModal.draft) || {}); }
+function refreshNoteSummaryDom(mode){
+  const el = document.querySelector('#noteOptSummary_'+mode); if(el) el.textContent = noteSummary(noteDraft(mode));
+  const lt = document.querySelector('#noteOptLenText_'+mode);
+  if(lt){ const o = noteDraft(mode); lt.textContent = o.length==='custom' ? `目标字数 ${o.target_chars||1200}` : noteChoiceLabel('lengths', o.length||'medium'); }
+}
+function setNoteOpt(mode, key, val){
+  const o = noteDraft(mode); o[key] = val;
+  if(key !== 'preset') o.preset = 'custom';
+  if(key === 'length'){
+    if(val === 'short') o.target_chars = 600; else if(val === 'medium') o.target_chars = 1300; else if(val === 'long') o.target_chars = 2400; else if(!o.target_chars) o.target_chars = 1200;
+    if(mode === 'runner'){ render(); return; }
+    renderNoteModalBody(); return;
+  }
+  if(mode === 'runner'){ refreshNoteSummaryDom(mode); } else { refreshNoteSummaryDom(mode); }
+}
+function setNoteTarget(mode, val){
+  const o = noteDraft(mode); let n = parseInt(val, 10); if(!Number.isFinite(n)) n = 1200; n = Math.max(200, Math.min(8000, n)); o.target_chars = n;
+  const lt = document.querySelector('#noteOptLenText_'+mode); if(lt) lt.textContent = `目标字数 ${n}`; refreshNoteSummaryDom(mode);
+}
+function setNoteOptList(mode, key, text){
+  const o = noteDraft(mode); const arr = String(text||'').split(/[\n,，;；、]+/).map(s=>s.trim()).filter(Boolean).slice(0,8); o[key] = arr;
+}
+function setNoteSection(mode, sid, checked){
+  const o = noteDraft(mode); const cur = new Set(Array.isArray(o.sections)?o.sections:[]);
+  if(checked) cur.add(sid); else cur.delete(sid);
+  if(cur.size === 0){ toast('至少保留一个输出章节','warn'); if(mode==='runner') render(); else renderNoteModalBody(); return; }
+  o.sections = noteSections().map(s=>s.id).filter(id=>cur.has(id)); o.preset = 'custom';
+}
+function setNotePanelOpen(mode, open){ if(mode==='runner'){ if(S.runner) S.runner._noteOpen = !!open; } else if(S.noteModal){ S.noteModal.panelOpen = !!open; } }
+function applyNotePreset(mode, id){
+  const p = notePresets().find(x=>x.id===id); if(!p) return;
+  const o = cloneNoteOptions(p);
+  o.preset = p.id; o.target_chars = p.length==='short'?600:p.length==='long'?2400:p.length==='custom'?1200:1300;
+  if(!Array.isArray(o.must_include)) o.must_include = []; if(!Array.isArray(o.must_exclude)) o.must_exclude = [];
+  if(mode === 'runner'){ S.runner.noteOptions = o; render(); }
+  else { S.noteModal.draft = o; renderNoteModalBody(); }
+  toast('已应用预设：' + p.name);
+}
+function getRunnerNoteOptionsForSubmit(){ const o = cloneNoteOptions(getRunnerNoteOptions()); delete o._uiOpen; o.must_include = Array.isArray(o.must_include)?o.must_include:[]; o.must_exclude = Array.isArray(o.must_exclude)?o.must_exclude:[]; return o; }
+function renderNoteOptionsPanel(opts, mode){
+  const o = opts || {}; const secSel = new Set(Array.isArray(o.sections)?o.sections:[]);
+  const openAttr = (mode==='runner' ? (S.runner && S.runner._noteOpen) : (S.noteModal && S.noteModal.panelOpen !== false)) ? 'open' : '';
+  const presetBtns = notePresets().map(p=>`<button type="button" class="note-preset ${o.preset===p.id?'active':''}" onclick="applyNotePreset('${mode}','${p.id}')" title="${esc(p.desc||'')}">${p.icon||''} ${esc(p.name.replace('（默认）',''))}</button>`).join('');
+  const options = (key,val)=>noteChoiceList(key).map(([v,l])=>`<option value="${esc(v)}" ${v===val?'selected':''}>${esc(l)}</option>`).join('');
+  const secBoxes = noteSections().map(sec=>`<label class="note-sec-check"><input type="checkbox" ${secSel.has(sec.id)?'checked':''} onchange="setNoteSection('${mode}','${esc(sec.id)}',this.checked)"><span>${sec.icon||''} ${esc(sec.label)}</span></label>`).join('');
+  const customRow = o.length==='custom' ? `<div class="field"><label id="noteOptLenText_${mode}">目标字数 ${o.target_chars||1200}</label><input type="number" min="200" max="8000" step="100" value="${o.target_chars||1200}" oninput="setNoteTarget('${mode}', this.value)"><div class="help">范围 200–8000 字；仅影响笔记长度目标，不会凭空扩写。</div></div>` : `<div class="help" id="noteOptLenText_${mode}" style="margin-top:-4px">${esc(noteChoiceLabel('lengths', o.length||'medium'))}</div>`;
+  return `<details class="note-opt" ${openAttr} ontoggle="setNotePanelOpen('${mode}', this.open)">
+    <summary><span class="note-opt-title">🎛️ 笔记调控器</span><span class="note-opt-sum" id="noteOptSummary_${mode}">${esc(noteSummary(o))}</span></summary>
+    <div class="note-opt-body">
+      <div class="note-preset-row">${presetBtns}</div>
+      <div class="note-grid">
+        <div class="field"><label>输出方向</label><select onchange="setNoteOpt('${mode}','purpose',this.value)">${options('purposes', o.purpose||'study')}</select></div>
+        <div class="field"><label>写作风格</label><select onchange="setNoteOpt('${mode}','style',this.value)">${options('styles', o.style||'mentor')}</select></div>
+        <div class="field"><label>质量深度</label><select onchange="setNoteOpt('${mode}','depth',this.value)">${options('depths', o.depth||'standard')}</select></div>
+        <div class="field"><label>长度</label><select onchange="setNoteOpt('${mode}','length',this.value)">${options('lengths', o.length||'medium')}</select>${customRow}</div>
+        <div class="field"><label>目标读者</label><select onchange="setNoteOpt('${mode}','audience',this.value)">${options('audiences', o.audience||'student')}</select></div>
+        <div class="field"><label>语言</label><select onchange="setNoteOpt('${mode}','language',this.value)">${options('languages', o.language||'zh')}</select></div>
+        <div class="field"><label>证据标注</label><select onchange="setNoteOpt('${mode}','evidence_mode',this.value)">${options('evidenceModes', o.evidence_mode||'strong')}</select></div>
+      </div>
+      <div class="field"><label>重点关注（可留空）</label><input type="text" maxlength="200" value="${esc(o.focus||'')}" placeholder="例如：方法论、关键数据、考试易错点…" oninput="setNoteOpt('${mode}','focus',this.value)"></div>
+      <div class="note-grid2">
+        <div class="field"><label>必须包含</label><input type="text" value="${esc((o.must_include||[]).join('，'))}" placeholder="用逗号分隔，例如：三步法，常见误区" oninput="setNoteOptList('${mode}','must_include',this.value)"></div>
+        <div class="field"><label>不要包含</label><input type="text" value="${esc((o.must_exclude||[]).join('，'))}" placeholder="用逗号分隔，例如：广告，无关背景" oninput="setNoteOptList('${mode}','must_exclude',this.value)"></div>
+      </div>
+      <div class="field"><label>额外写作偏好（可留空）</label><textarea rows="2" maxlength="600" placeholder="例如：多用表格对比；每个观点配一个例子；避免长句…" oninput="setNoteOpt('${mode}','custom_prompt',this.value)">${esc(o.custom_prompt||'')}</textarea></div>
+      <div class="field"><label>输出章节（至少选 1 个）</label><div class="note-sec-grid">${secBoxes}</div></div>
+      <div class="help">提示词会强制模型按以上方向、风格、长度与必含/排除项整理，并校验引用编号；长材料会先分块压缩证据再成稿，避免截断与重复。</div>
+    </div>
+  </details>`;
+}
+
 /* ================= 路由与渲染 ================= */
 function go(view, opts={}){
   if(runTimer){ clearTimeout(runTimer); runTimer = null; }
@@ -814,13 +1025,13 @@ function openPlugin(id){
   }
   if(previewTimer){ clearTimeout(previewTimer); previewTimer = null; }
   S.pluginId = id; S.view = 'plugin'; S.resultTab = 'note';
-  S.runner = { phase:'idle', form:defaultForm(p), keyframe:null, preflight:null, error:null, task:null, logs:[], stepIndex:0, audioFile:null, uploadProgress:0, previewFile:null, previewStep:0, previewTab:'note', realFile:null, manualMode:false, manual:{title:'',body:'',comments:''}, selectedIndices:[] };
+  S.runner = { phase:'idle', form:defaultForm(p), keyframe:null, preflight:null, error:null, task:null, logs:[], stepIndex:0, audioFile:null, uploadProgress:0, previewFile:null, previewStep:0, previewTab:'note', realFile:null, manualMode:false, manual:{title:'',body:'',comments:''}, selectedIndices:[], noteOptions:defaultNoteOptions(sourceTypeForPlugin(id)) };
   render(); window.scrollTo({top:0, behavior:'instant'});
 }
 function showSampleResult(){
   const task = getTasks().find(t=>t.id==='T-20261220-001') || seedTask();
   S.view = 'plugin'; S.pluginId = 'bilibili-extract'; S.resultTab = 'note';
-  S.runner = { phase:'done', form:{...task.options.form}, keyframe:task.options.keyframe, preflight:task.preflight, task, logs:task.logs||[], stepIndex:0 };
+  S.runner = { phase:'done', form:{...task.options.form}, keyframe:task.options.keyframe, preflight:task.preflight, task, logs:task.logs||[], stepIndex:0, noteOptions:cloneNoteOptions(task.note_options || defaultNoteOptions('video')) };
   render(); window.scrollTo({top:0, behavior:'instant'});
 }
 function viewTask(id){
@@ -837,14 +1048,14 @@ function viewTask(id){
     render(); window.scrollTo({top:0, behavior:'instant'}); return;
   }
   if(task.status === 'cancelled' || task.status === 'failed'){
-    S.view='plugin'; S.pluginId=task.pluginId; S.runner={phase:'idle',form:{...task.options.form},keyframe:null,preflight:null,error:null,task:null,logs:[],stepIndex:0}; render(); return;
+    S.view='plugin'; S.pluginId=task.pluginId; S.runner={phase:'idle',form:{...task.options.form},keyframe:null,preflight:null,error:null,task:null,logs:[],stepIndex:0,noteOptions:defaultNoteOptions(sourceTypeForPlugin(task.pluginId))}; render(); return;
   }
   S.view = 'plugin'; S.pluginId = task.pluginId; S.resultTab = 'note';
   if(task.status === 'running'){
-    S.runner = { phase:'running', form:{...task.options.form}, keyframe:task.options.keyframe, preflight:task.preflight, task, logs:task.logs||[], stepIndex:0 };
+    S.runner = { phase:'running', form:{...task.options.form}, keyframe:task.options.keyframe, preflight:task.preflight, task, logs:task.logs||[], stepIndex:0, noteOptions:cloneNoteOptions(task.note_options || defaultNoteOptions(sourceTypeForPlugin(task.pluginId))) };
     render(); pollServerTask(task.id); return;
   }
-  S.runner = { phase:'done', form:{...task.options.form}, keyframe:task.options.keyframe, preflight:task.preflight, task, logs:task.logs||[], stepIndex:0 };
+  S.runner = { phase:'done', form:{...task.options.form}, keyframe:task.options.keyframe, preflight:task.preflight, task, logs:task.logs||[], stepIndex:0, noteOptions:cloneNoteOptions(task.note_options || defaultNoteOptions(sourceTypeForPlugin(task.pluginId))) };
   render(); window.scrollTo({top:0,behavior:'instant'});
 }
 
@@ -884,6 +1095,7 @@ function render(){
       <div class="view" id="view">${viewHtml()}</div>
     </main>
     <nav class="mobile-tabs">${navHtml}</nav>`;
+  renderModalHost();
   afterRender();
 }
 function crumbText(){
@@ -1106,6 +1318,7 @@ function renderContentPlugin(p){
       <div class="form-error" id="formError"></div>
       ${fileHtml}
       <div id="schemaFields">${fieldsHtml}</div>
+      ${renderNoteOptionsPanel(getRunnerNoteOptions(), 'runner')}
       <div class="form-foot">${actions}</div>
       <div class="help" style="margin-top:14px">${isAudio?'提交后由服务器后台串行执行：ffmpeg 提取 → faster-whisper 转写 → 证据归档 → AI 笔记 → 评分 → 长图 → ZIP。':'支持普通公网网页与微信公众号文章（mp.weixin.qq.com/s/...）；需要登录、纯动态渲染或非文章页面可能提取失败。'}</div>
     </section>
@@ -1124,7 +1337,7 @@ function onAudioFileSelected(file){
 function resetContentRunner(){
   const r = S.runner; if(!r) return;
   const keepForm = {...r.form};
-  S.runner = { phase:'idle', form:keepForm, keyframe:null, preflight:null, error:null, task:null, logs:[], stepIndex:0, audioFile:null, uploadProgress:0 };
+  S.runner = { phase:'idle', form:keepForm, keyframe:null, preflight:null, error:null, task:null, logs:[], stepIndex:0, audioFile:null, uploadProgress:0, noteOptions:cloneNoteOptions(getRunnerNoteOptions()) };
   render();
 }
 function renderContentRunner(p){
@@ -1190,6 +1403,7 @@ function startAudioTask(){
   fd.append('note', r.form.note !== false ? 'true' : 'false');
   fd.append('longimage', r.form.longimage ? 'true' : 'false');
   fd.append('language', r.form.language || '中文');
+  fd.append('note_options', JSON.stringify(getRunnerNoteOptionsForSubmit()));
   r.phase = 'uploading'; r.uploadProgress = 0; r.error = null; render();
   const xhr = new XMLHttpRequest();
   xhr.open('POST', '/api/audio/tasks');
@@ -1244,7 +1458,8 @@ async function startWebTask(){
   r.phase = 'submitting'; r.error = null; render();
   try{
     const task = await apiJSON('/api/web/tasks', {method:'POST', body:JSON.stringify({
-      url: f.url, note: f.note !== false, longimage: !!f.longimage, preflight: r.preflight
+      url: f.url, note: f.note !== false, longimage: !!f.longimage, preflight: r.preflight,
+      note_options: getRunnerNoteOptionsForSubmit()
     })});
     r.phase = 'running'; r.task = task; r.logs = task.logs || []; r.stepIndex = 0;
     if(SERVER_TASKS) SERVER_TASKS.unshift(task); else SERVER_TASKS = [task];
@@ -1543,7 +1758,8 @@ function resetSourceRunner(){
   S.runner = {
     phase:'idle', form:{...r.form}, preflight:null, error:null, task:null, logs:[], stepIndex:0,
     realFile:null, previewFile:null, uploadProgress:0, manualMode:!!r.manualMode,
-    manual: r.manual ? {...r.manual} : {title:'', body:'', comments:''}, selectedIndices:[]
+    manual: r.manual ? {...r.manual} : {title:'', body:'', comments:''}, selectedIndices:[],
+    noteOptions: cloneNoteOptions(getRunnerNoteOptions())
   };
   render();
 }
@@ -1705,6 +1921,7 @@ function renderSourcePlugin(p){
       <div class="form-error" id="formError"></div>
       ${inputHtml}
       <div id="schemaFields">${fieldsHtml}</div>
+      ${renderNoteOptionsPanel(getRunnerNoteOptions(), 'runner')}
       <div class="form-foot">${actions}</div>
       <div class="help" style="margin-top:14px">${esc(help)}</div>
     </section>
@@ -1867,7 +2084,7 @@ function startVideoLinkTask(){
   if(r.phase === 'submitting' || r.phase === 'running') return;
   submitSourceTask('/api/video/tasks', {
     url: r.form.url, language: r.form.language || '中文', note: r.form.note !== false,
-    longimage: !!r.form.longimage, preflight: r.preflight
+    longimage: !!r.form.longimage, preflight: r.preflight, note_options: getRunnerNoteOptionsForSubmit()
   }, r, '创建视频任务失败');
 }
 function startRssTask(){
@@ -1880,7 +2097,7 @@ function startRssTask(){
   let limit = parseInt(r.form.limit || 3, 10); if(!limit || limit < 1 || limit > 5) limit = 3;
   submitSourceTask('/api/rss/tasks', {
     url: r.form.url, limit, indices: sel, note: r.form.note !== false,
-    longimage: !!r.form.longimage, preflight: r.preflight
+    longimage: !!r.form.longimage, preflight: r.preflight, note_options: getRunnerNoteOptionsForSubmit()
   }, r, '创建资讯任务失败');
 }
 function startCommunityTask(){
@@ -1892,13 +2109,14 @@ function startCommunityTask(){
     if(body.length < 20){ srcFormError('请粘贴至少 20 字的正文，或关闭「粘贴正文兜底」重新检测页面'); return; }
     submitSourceTask('/api/community/tasks', {
       url: r.form.url || '', platform: r.form.platform || 'auto', comments: r.form.comments !== false, note: r.form.note !== false,
-      longimage: !!r.form.longimage, manual: {title: r.manual.title || '', body, comments: r.manual.comments || ''}
+      longimage: !!r.form.longimage, manual: {title: r.manual.title || '', body, comments: r.manual.comments || ''},
+      note_options: getRunnerNoteOptionsForSubmit()
     }, r, '创建社区任务失败');
   } else {
     if(!r.preflight){ toast('请先检测页面','warn'); return; }
     submitSourceTask('/api/community/tasks', {
       url: r.form.url || '', platform: r.form.platform || 'auto', comments: r.form.comments !== false, note: r.form.note !== false,
-      longimage: !!r.form.longimage, preflight: r.preflight
+      longimage: !!r.form.longimage, preflight: r.preflight, note_options: getRunnerNoteOptionsForSubmit()
     }, r, '创建社区任务失败');
   }
 }
@@ -1936,6 +2154,7 @@ function startVideoUploadTask(){
   fd.append('longimage', r.form.longimage ? 'true' : 'false');
   fd.append('language', r.form.language || '中文');
   fd.append('title', '');
+  fd.append('note_options', JSON.stringify(getRunnerNoteOptionsForSubmit()));
   uploadSourceTask('/api/video/upload', fd, r);
 }
 function startBookTask(){
@@ -1945,6 +2164,7 @@ function startBookTask(){
   fd.append('mode', r.form.mode || '完整拆解');
   fd.append('note', r.form.note !== false ? 'true' : 'false');
   fd.append('longimage', r.form.longimage ? 'true' : 'false');
+  fd.append('note_options', JSON.stringify(getRunnerNoteOptionsForSubmit()));
   uploadSourceTask('/api/book/tasks', fd, r);
 }
 
@@ -1972,6 +2192,7 @@ function renderBiliPlugin(p){
       <h2>输入参数</h2><div class="form-sub">表单由插件 inputSchema 自动渲染</div>
       <div class="form-error" id="formError"></div>
       <div id="schemaFields">${renderSchemaFields(p.inputSchema, S.runner.form)}</div>
+      ${renderNoteOptionsPanel(getRunnerNoteOptions(), 'runner')}
       <div class="field-actions" style="margin:-6px 0 18px"><button class="mini-link" onclick="fillSample()">填入示例视频 BV13UxXzDE6q</button><button class="mini-link" onclick="clearForm()">清空表单</button></div>
       <div class="form-foot">
         <button class="btn btn-primary" id="preflightBtn" onclick="doPreflight()" ${S.runner.phase==='running'?'disabled':''}>${S.runner.phase==='preflight'?'重新预检':'① 轻量预检'}</button>
@@ -1984,7 +2205,7 @@ function renderBiliPlugin(p){
 }
 function fillSample(){ if(!S.runner) return; S.runner.form.url = 'https://www.bilibili.com/video/BV13UxXzDE6q'; S.runner.phase = 'idle'; S.runner.error = null; S.runner.preflight = null; S.runner.keyframe = null; render(); toast('已填入示例视频'); }
 function clearForm(){ if(!S.runner) return; S.runner.form = defaultForm(pluginById('bilibili-extract')); S.runner.phase='idle'; S.runner.preflight=null; S.runner.keyframe=null; S.runner.error=null; S.runner.task=null; render(); }
-function resetRunner(){ if(!S.runner) return; S.runner = { phase:'idle', form:{...S.runner.form}, keyframe:null, preflight:null, error:null, task:null, logs:[], stepIndex:0 }; render(); }
+function resetRunner(){ if(!S.runner) return; S.runner = { phase:'idle', form:{...S.runner.form}, keyframe:null, preflight:null, error:null, task:null, logs:[], stepIndex:0, noteOptions:cloneNoteOptions(getRunnerNoteOptions()) }; render(); }
 
 function renderBiliRunner(){
   const r = S.runner; if(!r) return '';
@@ -2138,7 +2359,8 @@ async function startTask(){
   if(SERVER_MODE){
     try{
       const task = await apiJSON('/api/bili/tasks', {method:'POST', body:JSON.stringify({
-        url:f.url, comments:!!f.comments, note:f.note!==false, longimage:!!f.longimage, subdir:f.subdir||'', keyframe:r.keyframe, preflight:pre
+        url:f.url, comments:!!f.comments, note:f.note!==false, longimage:!!f.longimage, subdir:f.subdir||'', keyframe:r.keyframe, preflight:pre,
+        note_options: getRunnerNoteOptionsForSubmit()
       })});
       S.runner.phase = 'running'; S.runner.task = task; S.runner.logs = task.logs || []; S.runner.stepIndex = 0;
       if(SERVER_TASKS){ SERVER_TASKS.unshift(task); }
@@ -2234,6 +2456,7 @@ function renderResult(task){
   else panel = renderSubtitlePanel(res, task);
   const longUrl = res.longImage || '';
   const dl = res.downloads || {};
+  const canPersonalize = SERVER_MODE && !task.isSeed && !task.isPreview && !!res.noteMd;
   let metaSmall;
   if(isBiliTask(task)){
     metaSmall = `任务 ${esc(task.id)} · 关键帧：${task.options?.keyframe==='on'?'开启':'关闭'} · ${esc(task.options?.form?.comments?'已抓评论':'未抓评论')} · ${esc(task.createdAt)}`;
@@ -2261,10 +2484,13 @@ function renderResult(task){
       <button class="btn btn-ghost btn-sm" onclick="downloadSubtitles()">⬇ ${subtitleFileLabel(task)}</button>
       ${res.score?`<button class="btn btn-ghost btn-sm" onclick="downloadScore()">⬇ 评分.json</button>`:''}
       ${dl.zip?`<a class="btn btn-soft btn-sm" href="${esc(dl.zip)}" target="_blank" rel="noopener">📦 下载产物包 ZIP</a>`:''}
+      ${canPersonalize?`<button class="btn btn-soft btn-sm" onclick="openNoteOptionsModal()">🎛️ 调整并重新生成</button>
+      <button class="btn btn-ghost btn-sm" onclick="openRevisionsModal()">🕘 版本历史${task.noteRevision?' v'+task.noteRevision:''}</button>
+      <button class="btn btn-ghost btn-sm" id="chatToggleBtn" onclick="toggleTaskChat()">💬 AI 问答${(S.chat&&S.chat.open&&S.chat.taskId===task.id)?' · 已打开':''}</button>`:''}
     </div>
     <div class="result-tabs">${tabs.map(([k,label])=>`<button class="rtab ${tab===k?'active':''}" onclick="setResultTab('${k}')">${label}</button>`).join('')}</div>
     <div class="result-panel">${panel}</div>
-  </div>`;
+  </div>${renderTaskChat(task)}`;
 }
 function setResultTab(t){ S.resultTab = t; render(); }
 function renderNotePanel(res, task){
@@ -2273,13 +2499,22 @@ function renderNotePanel(res, task){
   const engRaw = task && (task.noteEngine || task._noteEngine) || '';
   const engine = engRaw === 'llm' ? ('后台模型整理' + (task?.noteModel ? ' · ' + task.noteModel : '')) : (task && task.isSeed ? '' : '抽取式笔记');
   const fb = engRaw !== 'llm' && task && task.fallbackReason ? (' · ' + task.fallbackReason) : '';
+  const status = sc.status || sc.quality_status || 'ok';
+  const statusCls = status === 'ok' ? 'chip-green' : (status === 'fail' ? 'chip-red' : 'chip-amber');
+  const optSum = (task && (task.noteOptionsSummary || task.note_options_summary)) || sc.note_options_summary || '';
+  const issues = Array.isArray(sc.issues) ? sc.issues : [];
+  const canRegen = SERVER_MODE && task && !task.isSeed && !task.isPreview;
   return `<div class="score-strip">
-    <span class="chip chip-green">验收 ${esc(sc.status||'ok')}</span>
+    <span class="chip ${statusCls}">质量 ${esc(status)}</span>
     <span class="chip chip-blue">字数 ${sc.actual_note_chars||0}</span>
-    <span class="chip chip-blue">压缩比 ${sc.actual_compression_ratio||'—'}</span>
+    <span class="chip chip-blue">压缩比 ${sc.actual_compression_ratio??'—'}</span>
     <span class="chip chip-blue">证据覆盖 ${sc.evidence_reference_ratio!=null?Math.round(sc.evidence_reference_ratio*100)+'%':'—'}</span>
+    ${sc.duplicate_line_ratio!=null?`<span class="chip ${sc.duplicate_line_ratio>0.05?'chip-amber':'chip-gray'}">重复行 ${Math.round(sc.duplicate_line_ratio*100)}%</span>`:''}
+    ${optSum?`<span class="chip chip-gray">🎛️ ${esc(optSum)}</span>`:''}
+    ${task && task.noteRevision?`<span class="chip chip-gray">版本 v${task.noteRevision}</span>`:''}
     <span class="chip chip-gray">${task && task.isSeed?'已归档示例 · 可直接回查':(engine ? esc(engine + fb) + ' · 证据可回查' : '服务器自动整理 · 证据可回查')}</span>
   </div>
+  ${issues.length?`<div class="quality-issues">${issues.map(i=>`<div class="qi-row ${i.level==='fail'?'qi-fail':'qi-warn'}"><span>${i.level==='fail'?'❌':'⚠️'}</span><span>${esc(i.message||i.code||'')}</span></div>`).join('')}${canRegen?`<div style="margin-top:8px"><button class="btn btn-soft btn-sm" onclick="openNoteOptionsModal()">🎛️ 调整调控参数并重新生成</button></div>`:''}</div>`:''}
   <article class="md-preview">${mdToHtml(res.noteMd)}</article>`;
 }
 function renderImagePanel(res, task){
@@ -2297,17 +2532,25 @@ function renderScorePanel(task, res){
   const vd = sc.visual_dependency || {};
   const vr = sc.visual_review || {};
   const bili = isBiliTask(task);
+  const status = sc.status || sc.quality_status || 'ok';
+  const issues = Array.isArray(sc.issues) ? sc.issues : [];
+  const optSum = (task && (task.noteOptionsSummary || task.note_options_summary)) || sc.note_options_summary || '';
   return `<div class="score-grid">
     <div class="score-card"><small>笔记字数</small><b>${sc.actual_note_chars||0}</b><span>目标 ${sc.recommended_note_chars_min||'—'}–${sc.recommended_note_chars_max||'—'}</span></div>
     <div class="score-card"><small>压缩比</small><b>${sc.actual_compression_ratio??'—'}</b><span>目标 ${sc.target_compression_ratio_min??'—'}–${sc.target_compression_ratio_max??'—'}</span></div>
     <div class="score-card"><small>证据覆盖</small><b>${sc.evidence_refs_in_note||0} / ${sc.all_evidence_blocks||0}</b><span>覆盖率 ${sc.evidence_reference_ratio!=null?Math.round(sc.evidence_reference_ratio*100)+'%':'—'}</span></div>
-    <div class="score-card"><small>质量等级</small><b style="color:${sc.status==='ok'?'var(--green)':'var(--amber)'}">${esc(sc.status||'ok')}</b><span>质量倍率 ×${sc.quality_multiplier||1}</span></div>
+    <div class="score-card"><small>质量等级</small><b style="color:${status==='ok'?'var(--green)':(status==='fail'?'var(--red)':'var(--amber)')}">${esc(status)}</b><span>质量倍率 ×${sc.quality_multiplier??1}</span></div>
+    <div class="score-card"><small>重复行占比</small><b>${sc.duplicate_line_ratio!=null?Math.round(sc.duplicate_line_ratio*100)+'%':'—'}</b><span>重复 ${sc.duplicate_lines??0} 行</span></div>
+    <div class="score-card"><small>章节完整度</small><b>${sc.section_coverage!=null?Math.round(sc.section_coverage*100)+'%':'—'}</b><span>${(sc.sections_present||[]).length} / ${((sc.sections_present||[]).length + (sc.sections_missing||[]).length)||'—'} 个所选章节</span></div>
+    <div class="score-card"><small>自测题 / 行动项</small><b>${sc.quiz_count??'—'} / ${sc.action_items_count??'—'}</b><span>可执行清单 ${sc.action_items_count??0} 条</span></div>
   </div>
+  ${issues.length?`<div class="quality-issues">${issues.map(i=>`<div class="qi-row ${i.level==='fail'?'qi-fail':'qi-warn'}"><span>${i.level==='fail'?'❌':'⚠️'}</span><span>${esc(i.message||'')}</span></div>`).join('')}</div>`:`<div class="quality-issues"><div class="qi-row qi-ok"><span>✅</span><span>质量检查全部通过：长度、重复、章节完整度与必含/排除约束均正常。</span></div></div>`}
   <table class="score-table">
     ${bili ? `<tr><td>字幕 / 正文密度</td><td>${sc.subtitle_chars_per_minute?sc.subtitle_chars_per_minute+' 字/分钟':'—'}</td></tr>
     <tr><td>画面依赖风险</td><td>${esc(vd.risk||'—')} · ${esc(vd.guidance||'—')}</td></tr>
     <tr><td>关键帧视觉理解</td><td>${esc(vr.visual_review||task?.options?.keyframe||'off')}（${esc(vr.reason||'按用户选择执行')}）</td></tr>` : `<tr><td>来源类型</td><td>${esc(sourceTypeLabel(task))}</td></tr>`}
     <tr><td>笔记引擎</td><td>${(task.noteEngine||task._noteEngine)==='llm'?('后台模型证据化笔记' + (task.noteModel ? '（'+esc(task.noteModel)+'）' : '')):('抽取式笔记' + (task.fallbackReason ? '（'+esc(task.fallbackReason)+'）' : '（大模型未启用或调用失败自动回退）'))}</td></tr>
+    <tr><td>笔记调控参数</td><td>${optSum?esc(optSum):'默认学习笔记设置'}</td></tr>
     <tr><td>归档目录</td><td><code>${esc(res.archivePath||'outputs/')}</code></td></tr>
     <tr><td>产物清单</td><td>学习笔记.md · 图文长图.png · ${esc(sourceArchiveFileLabel(task))} · 证据索引 · note_budget.json · note_score.json</td></tr>
     <tr><td>任务 ID</td><td>${esc(task.id)}</td></tr>
@@ -2349,6 +2592,262 @@ function downloadText(filename, text){
 }
 
 /* ================= Markdown 渲染 ================= */
+function closeModal(){ S.noteModal = null; S.revModal = null; const host = document.querySelector('#modalHost'); if(host) host.innerHTML = ''; }
+function renderModalHost(){
+  const host = document.querySelector('#modalHost'); if(!host) return;
+  if(S.noteModal){
+    const m = S.noteModal; const task = getTask(m.taskId) || (S.runner && S.runner.task && S.runner.task.id === m.taskId ? S.runner.task : null);
+    const title = (task && task.title) ? ('调整并重新生成 · ' + task.title) : '调整并重新生成笔记';
+    const busy = !!m.loading;
+    const body = `<div class="modal-mask" onclick="if(event.target===this)closeModal()"><div class="modal-box" style="width:min(720px,96vw);max-height:90vh;overflow:auto">
+      <div class="modal-head"><h2>🎛️ ${esc(title)}</h2><button class="modal-close" onclick="closeModal()" ${busy?'disabled':''}>×</button></div>
+      ${m.loading?`<div class="note-gen-progress"><div class="spinner"></div><div><b>正在按新参数重新生成笔记…</b><p>复用已归档证据调用后台模型，通常需要 30 秒–3 分钟；期间不会覆盖旧笔记，失败会回退旧版本。</p></div></div>`:''}
+      ${m.error?`<div class="quality-issues"><div class="qi-row qi-fail"><span>❌</span><span>${esc(m.error)}</span></div></div>`:''}
+      ${(m.taskTitle || task) ? `<div class="rec-box" style="margin-bottom:14px"><span class="rec-ic">💡</span><div>重新生成不会重新解析视频/网页/电子书，只复用已归档证据；每次生成会保存为新版本，可随时在「版本历史」回滚。旧版笔记与长图在失败时自动恢复。</div></div>` : ''}
+      <div id="noteModalBody">${renderNoteModalBody()}</div>
+    </div></div>`;
+    host.innerHTML = body;
+    return;
+  }
+  if(S.revModal){
+    const m = S.revModal; const revs = m.revisions || [];
+    const body = `<div class="modal-mask" onclick="if(event.target===this)closeModal()"><div class="modal-box" style="width:min(720px,96vw);max-height:88vh;overflow:auto">
+      <div class="modal-head"><h2>🕘 笔记版本历史${m.current?` · 当前 v${m.current}`:''}</h2><button class="modal-close" onclick="closeModal()">×</button></div>
+      ${m.error?`<div class="quality-issues"><div class="qi-row qi-fail"><span>❌</span><span>${esc(m.error)}</span></div></div>`:''}
+      ${m.loading?`<div class="note-gen-progress"><div class="spinner"></div><div><b>正在加载版本历史…</b></div></div>`:''}
+      ${!m.loading && !revs.length?`<div class="empty-state" style="padding:20px"><p>暂无版本记录。重新生成或通过 AI 问答应用改写后，会自动保存新版本。</p></div>`:''}
+      <div class="rev-list">${revs.map(r=>{
+        const sc = r.score || {}; const st = sc.status || sc.quality_status || 'ok';
+        const stCls = st === 'ok' ? 'chip-green' : (st === 'fail' ? 'chip-red' : 'chip-amber');
+        const cur = m.current === r.version;
+        const eng = r.engine === 'chat-rewrite' ? 'AI 问答改写' : (r.engine === 'llm' ? '后台模型' + (r.model ? ' · ' + r.model : '') : '抽取式');
+        return `<div class="rev-card ${cur?'rev-current':''}">
+          <div class="rev-head"><b>v${esc(r.version)} ${cur?'<span class="chip chip-blue">当前版本</span>':''}</b><span class="chip ${stCls}">${esc(st)}</span><span class="chip chip-gray">${esc(eng)}</span></div>
+          <div class="rev-meta">${esc(r.summary || r.optionsSummary || '')} · ${esc(r.created_at || '')}</div>
+          <div class="rev-meta">字数 ${sc.actual_note_chars??'—'} · 重复 ${sc.duplicate_line_ratio!=null?Math.round(sc.duplicate_line_ratio*100)+'%':'—'} · 章节覆盖 ${sc.section_coverage!=null?Math.round(sc.section_coverage*100)+'%':'—'}</div>
+          <div class="rev-actions">
+            ${(r.noteMd||r.note_md)?`<button class="mini-link" onclick="toggleRevisionPreview(${r.version})">${m.previewVersion===r.version?'收起预览':'预览内容'}</button>`:''}
+            ${!cur?`<button class="mini-link" style="color:var(--accent)" onclick="restoreRevision(${r.version})" ${m.busy?'disabled':''}>${m.busy?'恢复中…':'恢复为此版本'}</button>`:''}
+          </div>
+          ${m.previewVersion===r.version && (r.noteMd||r.note_md)?`<pre class="rev-preview">${esc((r.noteMd||r.note_md).slice(0, 6000))}${(r.noteMd||r.note_md).length>6000?'\n…（仅预览前 6000 字符）':''}</pre>`:''}
+        </div>`;
+      }).join('')}</div>
+    </div></div>`;
+    host.innerHTML = body;
+    return;
+  }
+}
+function modalTaskTaskId(){ return S.currentTaskId || (S.runner && S.runner.task && S.runner.task.id) || ''; }
+function findTaskById(id){ const all = getTasks(); return all.find(t=>t.id===id) || (S.runner && S.runner.task && S.runner.task.id===id ? S.runner.task : null); }
+function renderNoteModalBody(){
+  const m = S.noteModal; if(!m) return '';
+  const catalog = NOTE_CATALOG || {};
+  const summary = noteSummary(m.draft);
+  const html = `<div class="note-modal-inner">${renderNoteOptionsPanel(m.draft, 'modal')}
+    <div class="note-modal-summary"><span class="chip chip-blue">将生成：${esc(summary)}</span><span class="help" style="margin:0">模型：${esc(catalog.model||'服务器配置模型')}</span></div>
+    <div class="note-modal-foot">
+      <button class="btn btn-primary" onclick="submitNoteRegenerate()" ${m.loading?'disabled':''}>${m.loading?'生成中…':'🎛️ 按此参数重新生成'}</button>
+      <button class="btn btn-ghost" onclick="saveNoteDefaults()" ${m.loading?'disabled':''}>设为我的默认</button>
+      <button class="btn btn-ghost" onclick="closeModal()" ${m.loading?'disabled':''}>取消</button>
+    </div></div>`;
+  const host = document.querySelector('#noteModalBody');
+  if(host){ host.innerHTML = html; return ''; }
+  return html;
+}
+function openNoteOptionsModal(taskId){
+  const id = taskId || modalTaskTaskId(); const task = findTaskById(id);
+  if(!id || !task){ toast('未找到任务','error'); return; }
+  const src = sourceTypeForPlugin(task.pluginId);
+  const draft = cloneNoteOptions(task.note_options || defaultNoteOptions(src));
+  S.noteModal = { taskId: id, taskTitle: task.title || '', sourceType: src, draft, loading: false, error: '' };
+  renderModalHost();
+}
+function submitNoteRegenerate(){
+  const m = S.noteModal; if(!m || m.loading) return;
+  const opts = cloneNoteOptions(m.draft);
+  if(opts.preset === 'custom') opts.preset = 'custom';
+  m.loading = true; m.error = ''; renderModalHost();
+  apiJSON(`/api/tasks/${encodeURIComponent(m.taskId)}/note/regenerate`, {method:'POST', body: JSON.stringify({note_options: opts})}).then(data=>{
+    const task = data.task || findTaskById(m.taskId);
+    if(task){
+      if(Array.isArray(SERVER_TASKS)) SERVER_TASKS = SERVER_TASKS.map(t=>t.id===task.id?task:t);
+      if(S.runner && S.runner.task && S.runner.task.id===task.id) S.runner.task = task;
+      if(S.currentTaskId === task.id) S.currentTask = task;
+    }
+    S.noteModal = null; closeModal();
+    if(S.view === 'plugin' && S.pluginId) { S.resultTab = 'note'; }
+    render();
+    toast('已生成新版本 v' + ((data.revision && data.revision.version) || '?'), 'success');
+  }).catch(e=>{
+    m.loading = false; m.error = e.message || '生成失败'; renderModalHost(); toast('重新生成失败：' + (e.message||''), 'error');
+  });
+}
+function openRevisionsModal(taskId){
+  const id = taskId || modalTaskTaskId(); const task = findTaskById(id);
+  if(!id){ toast('未找到任务','error'); return; }
+  S.revModal = { taskId: id, revisions: [], current: task?.noteRevision || null, loading: true, error: '', busy: false, previewVersion: null };
+  renderModalHost();
+  apiJSON(`/api/tasks/${encodeURIComponent(id)}/note/revisions`).then(data=>{
+    if(!S.revModal || S.revModal.taskId !== id) return;
+    S.revModal.revisions = data.revisions || []; S.revModal.loading = false; S.revModal.current = data.currentRevision;
+    if(task && data.currentRevision){ task.noteRevision = data.currentRevision; }
+    renderModalHost();
+  }).catch(e=>{ if(!S.revModal || S.revModal.taskId !== id) return; S.revModal.loading = false; S.revModal.error = e.message || '加载失败'; renderModalHost(); });
+}
+function toggleRevisionPreview(v){
+  const m = S.revModal; if(!m) return; m.previewVersion = (m.previewVersion === v ? null : v); renderModalHost();
+}
+function restoreRevision(version){
+  const m = S.revModal; if(!m || m.busy) return;
+  if(!confirm('确定将笔记恢复到 v' + version + ' 吗？当前版本仍会保留在历史中，可再次恢复；恢复会重新生成评分与长图。')) return;
+  m.busy = true; m.error = ''; renderModalHost();
+  apiJSON(`/api/tasks/${encodeURIComponent(m.taskId)}/note/revisions/${version}/restore`, {method:'POST', body:'{}'}).then(data=>{
+    const task = data.task;
+    if(task){ if(Array.isArray(SERVER_TASKS)) SERVER_TASKS = SERVER_TASKS.map(t=>t.id===task.id?task:t); if(S.runner && S.runner.task && S.runner.task.id===task.id) S.runner.task = task; if(S.currentTaskId === task.id) S.currentTask = task; }
+    m.busy = false; m.error = ''; S.revModal = null; closeModal();
+    if(S.view === 'plugin' && S.pluginId) S.resultTab = 'note';
+    render();
+    toast('已恢复并保存为新版本 v' + ((data.revision && data.revision.version) || ''), 'success');
+  }).catch(e=>{ m.busy = false; m.error = e.message || '恢复失败'; renderModalHost(); toast('恢复失败：' + (e.message||''), 'error'); });
+}
+function saveNoteDefaults(){
+  const m = S.noteModal; if(!m) return;
+  const opts = cloneNoteOptions(m.draft); opts.preset = 'custom';
+  apiJSON('/api/note-preferences', {method:'PUT', body: JSON.stringify({source_type: m.sourceType || 'article', note_options: opts})}).then(data=>{
+    NOTE_USER_DEFAULTS = data.userDefaults || opts;
+    toast('已保存为你的默认笔记设置','success');
+    if(m) renderModalHost();
+  }).catch(e=>toast('保存默认设置失败：' + (e.message||''), 'error'));
+}
+
+/* ================= 任务内 AI 问答 ================= */
+function ensureChat(taskId){
+  if(!S.chat || S.chat.taskId !== taskId){
+    S.chat = { taskId, open: !!S.chat && S.chat.open, loaded: false, loading: false, messages: [], input: '', mode: 'qa', error: '' };
+  }
+  return S.chat;
+}
+function toggleTaskChat(taskId){
+  const id = taskId || modalTaskTaskId(); if(!id) return;
+  const c = ensureChat(id);
+  c.open = !c.open;
+  if(c.open && !c.loaded) loadChatHistory(id);
+  render();
+  if(c.open){ setTimeout(()=>{ const el = document.querySelector('#chatInput'); if(el) el.focus(); }, 60); }
+}
+function loadChatHistory(taskId){
+  const c = ensureChat(taskId); c.loading = true; c.error = '';
+  apiJSON(`/api/tasks/${encodeURIComponent(taskId)}/chat/history`).then(data=>{
+    if(!S.chat || S.chat.taskId !== taskId) return;
+    S.chat.messages = data.messages || []; S.chat.loaded = true; S.chat.loading = false; render();
+    if(S.chat.open){ setTimeout(scrollChatToBottom, 30); }
+  }).catch(e=>{ if(!S.chat || S.chat.taskId !== taskId) return; S.chat.loading = false; S.chat.loaded = true; S.chat.error = e.message || '加载对话失败'; render(); });
+}
+function scrollChatToBottom(){ const el = document.querySelector('#chatMessages'); if(el) el.scrollTop = el.scrollHeight; }
+function renderCitations(msg){
+  const meta = msg.meta || {}; const cites = Array.isArray(meta.citations) ? meta.citations : (Array.isArray(msg.citations) ? msg.citations : []);
+  if(!cites.length) return '';
+  return `<div class="chat-cites">${cites.map((c,i)=>{
+    if(typeof c === 'string') return `<span class="chat-cite">📎 ${esc(c)}</span>`;
+    const extra = c.title || c.eid || '';
+    const label = `[${c.ref||c.n||i+1}]` + (extra ? ' ' + extra : '');
+    const tip = c.excerpt || c.text || '';
+    const body = c.url && /^https?:\/\//i.test(c.url) ? `<a class="chat-cite" href="${esc(c.url)}" target="_blank" rel="noopener" title="${esc(tip)}">${esc(label)}</a>` : `<span class="chat-cite" title="${esc(tip)}">${esc(label)}</span>`;
+    return body;
+  }).join('')}</div>`;
+}
+function renderTaskChat(task){
+  const c = S.chat; if(!c || !c.open || c.taskId !== task.id) return '';
+  const msgs = c.messages || [];
+  const mode = c.mode || 'qa';
+  return `<aside class="chat-drawer" aria-label="任务内 AI 问答">
+    <div class="chat-head">
+      <div><b>💬 AI 问答</b><small>${mode==='rewrite'?'改写指令会先生成草稿，由你确认后应用':'基于已归档证据回答，引用可点开核验'}</small></div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button class="mini-link" onclick="clearTaskChat()" title="清空对话记录">清空</button>
+        <button class="chat-close" onclick="toggleTaskChat()" title="收起">×</button>
+      </div>
+    </div>
+    <div class="chat-modes">
+      <button class="chat-mode ${mode==='qa'?'active':''}" onclick="setChatMode('qa')">❓ 问答</button>
+      <button class="chat-mode ${mode==='rewrite'?'active':''}" onclick="setChatMode('rewrite')">✏️ 改写笔记</button>
+      ${mode==='rewrite'?`<span class="help" style="margin:0 0 0 auto">先草稿 · 再应用</span>`:''}
+    </div>
+    <div class="chat-messages" id="chatMessages">
+      ${!msgs.length && c.loaded ? `<div class="chat-empty"><div class="emoji">💬</div><b>${mode==='rewrite'?'告诉 AI 你想怎么改这篇笔记':'针对当前内容随时提问'}</b><p>${mode==='rewrite'?'例如：把「核心观点」压缩成 5 条、给「可执行清单」补上每条的第一步、用更口语的方式重写整篇。草稿确认后才会替换当前笔记并保存新版本。':'例如：这篇内容的核心方法是什么？00:12:30 讲了什么？作者有哪些局限没有讨论？'}</p></div>` : ''}
+      ${c.loading && !msgs.length ? `<div class="chat-empty"><div class="spinner"></div><p>正在加载对话记录…</p></div>` : ''}
+      ${msgs.map(msg=>{
+        const isUser = msg.role === 'user';
+        const meta = msg.meta || {};
+        if(isUser) return `<div class="chat-msg chat-user"><div class="chat-bubble">${esc(msg.content||'')}</div></div>`;
+        const isRewrite = meta.type === 'rewrite' && meta.proposedNote;
+        return `<div class="chat-msg chat-assistant"><div class="chat-avatar">✦</div><div class="chat-bubble">
+          ${isRewrite?`<div class="chat-rewrite-tag">改写草稿 · ${esc(meta.model||'模型')}</div><div class="chat-md chat-rewrite-preview">${mdToHtml(meta.proposedNote)}</div>
+          <div class="chat-rewrite-actions"><button class="btn btn-primary btn-sm" onclick="applyChatRewrite('${esc(msg.id||'')}')">✅ 应用到当前笔记</button><span class="help" style="margin:0">会保存为新版本，可回滚</span></div>`
+          :`<div class="chat-md">${mdToHtml(msg.content||'')}</div>${renderCitations(msg)}`}
+        </div></div>`;
+      }).join('')}
+      ${c.error?`<div class="chat-error">⚠️ ${esc(c.error)}</div>`:''}
+      ${c.loading && msgs.length?`<div class="chat-typing"><span></span><span></span><span></span> 正在思考…</div>`:''}
+    </div>
+    <div class="chat-suggest">${(mode==='rewrite'?[
+      ['压缩「核心观点」为 5 条','把「核心观点」一节压缩为 5 条不超过 50 字的要点，保留原 [n] 证据引用，不新增材料外信息。'],
+      ['给行动清单补第一步','把「可执行清单」改写为每条都有明确第一步动作、频率和验证方式的清单，保留原 [n] 证据引用。'],
+      ['用更口语的风格重写','在不改变事实与 [n] 引用编号含义的前提下，用更口语、更像导师讲解的风格重写整篇笔记。']
+    ]:[
+      ['核心方法是什么？','这篇内容最核心的方法或结论是什么？请用 3–5 条说明，并标注证据编号。'],
+      ['有哪些局限？','作者提到了哪些局限、争议或未解决的问题？'],
+      ['给我补一个例子','针对最难理解的一个概念，用材料中的内容或通俗例子解释。']
+    ]).map(([label,text])=>`<button class="mini-link chat-suggest-btn" onclick="useChatSuggestion(${esc(JSON.stringify(text))})">${esc(label)}</button>`).join('')}</div>
+    <div class="chat-input-row">
+      <textarea id="chatInput" rows="2" maxlength="2000" placeholder="${mode==='rewrite'?'描述你想怎么改写当前笔记…（最多 2000 字）':'输入你的问题…（最多 2000 字）'}" oninput="onChatInput(this.value)" onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();sendChatMessage();}">${esc(c.input||'')}</textarea>
+      <button class="btn btn-primary" onclick="sendChatMessage()" ${(c.loading||!(c.input||'').trim())?'disabled':''}>${c.loading?'处理中':'发送'}</button>
+    </div>
+    <div class="chat-hint">按 Ctrl/⌘ + Enter 发送 · ${mode==='rewrite'?'草稿需点击「应用到当前笔记」才会生效':'回答仅基于当前任务归档证据，引用编号可回查'}</div>
+  </aside>`;
+}
+function setChatMode(mode){ const id = S.chat ? S.chat.taskId : modalTaskTaskId(); const c = ensureChat(id); c.mode = mode==='rewrite'?'rewrite':'qa'; render(); if(c.open){ setTimeout(scrollChatToBottom, 20); } }
+function onChatInput(v){ const c = S.chat; if(!c) return; c.input = v; const btn = document.querySelector('.chat-input-row .btn'); if(btn) btn.disabled = c.loading || !v.trim(); }
+function useChatSuggestion(text){ const c = S.chat; if(!c) return; c.input = text; render(); const el = document.querySelector('#chatInput'); if(el) el.focus(); }
+function sendChatMessage(){
+  const c = S.chat; if(!c || c.loading) return;
+  const text = String(c.input || '').trim(); if(!text){ toast('请输入问题或改写指令','warn'); return; }
+  if(text.length > 2000){ toast('输入内容过长（最多 2000 字）','warn'); return; }
+  const taskId = c.taskId; const mode = c.mode || 'qa';
+  c.input = ''; c.loading = true; c.error = '';
+  S.chat.messages.push({ id:'pending-user', role:'user', content:text, meta:{mode} });
+  render(); setTimeout(scrollChatToBottom, 30);
+  apiJSON(`/api/tasks/${encodeURIComponent(taskId)}/chat`, {method:'POST', body:JSON.stringify({message:text, mode})}).then(data=>{
+    if(!S.chat || S.chat.taskId !== taskId) return;
+    return apiJSON(`/api/tasks/${encodeURIComponent(taskId)}/chat/history`).then(h=>{
+      if(!S.chat || S.chat.taskId !== taskId) return;
+      S.chat.messages = (h && h.messages) || []; S.chat.loaded = true; S.chat.loading = false; render(); setTimeout(scrollChatToBottom, 30);
+    });
+  }).catch(e=>{ if(!S.chat || S.chat.taskId !== taskId) return; S.chat.loading = false; S.chat.error = e.message || 'AI 问答失败'; render(); setTimeout(scrollChatToBottom, 30); toast('AI 问答失败：' + (e.message||''), 'error'); });
+}
+function applyChatRewrite(messageId){
+  const c = S.chat; if(!c) return; const msg = (c.messages||[]).find(m=>String(m.id)===String(messageId));
+  const meta = msg && (msg.meta || {}); const md = meta && meta.proposedNote; if(!md){ toast('找不到改写草稿','error'); return; }
+  if(!confirm('应用后将替换当前笔记，并保存为新版本（可在版本历史回滚）。确定应用吗？')) return;
+  const task = findTaskById(c.taskId) || {};
+  apiJSON(`/api/tasks/${encodeURIComponent(c.taskId)}/note/apply`, {method:'POST', body:JSON.stringify({markdown: md, model: meta.model || '', summary:'AI 问答改写'})}).then(data=>{
+    const updated = data.task || task;
+    SERVER_TASKS = SERVER_TASKS.map(t=>t.id===updated.id?updated:t);
+    if(S.runner && S.runner.task && S.runner.task.id===updated.id) S.runner.task = updated;
+    if(S.currentTaskId === updated.id) S.currentTask = updated;
+    S.chat.taskId = c.taskId;
+    S.chat.loading = false; S.chat.error = '';
+    c.messages.push({ id:'local-apply', role:'assistant', content:'✅ 已将改写稿应用到当前笔记，并保存为 v' + ((data.revision && data.revision.version) || '?') + '。可在「版本历史」回滚，或继续提问。', meta:{type:'qa', citations:[]} });
+    if(S.view === 'plugin' && S.pluginId) S.resultTab = 'note';
+    render(); setTimeout(scrollChatToBottom, 30);
+    toast('改写已应用','success');
+  }).catch(e=>toast('应用失败：' + (e.message||''), 'error'));
+}
+function clearTaskChat(){
+  const c = S.chat; if(!c) return; if(!confirm('确定清空当前任务的全部对话记录吗？已应用到笔记的版本不会受影响。')) return;
+  apiJSON(`/api/tasks/${encodeURIComponent(c.taskId)}/chat`, {method:'DELETE'}).then(()=>{ c.messages = []; c.error = ''; render(); toast('对话已清空','success'); }).catch(e=>toast('清空失败：' + (e.message||''), 'error'));
+}
+
 function mdToHtml(md){
   const lines = String(md||'').replace(/\r/g,'').split('\n');
   let html = '', listType = null, para = [];
