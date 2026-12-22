@@ -1,5 +1,11 @@
 # SourceNote 版本记录
 
+## v3.5.1（2026-12-22）
+
+- 开始拆分 `main.py` 路由：新增 `server_app/routers/` 包，健康检查与认证接口（`/api/health`、`/api/auth/status|register|login|logout|me|change-password`）迁移到 `routers/auth.py` 的 FastAPI `APIRouter`，`main.py` 通过 `app.include_router()` 注册；接口路径、请求与响应结构保持不变；
+- 路由函数内部延迟导入 `main` 共享运行时状态，避免循环依赖；安全回归 16 项与 41 项冒烟测试继续通过；
+- 说明：管理员、任务、笔记/问答、文件等路由仍留在 `main.py`，后续按同样方式分批迁移。
+
 ## v3.5.0（2026-12-22）
 
 - 任务内 AI 问答接入 SSE 流式输出：新增 `POST /api/tasks/{task_id}/chat/stream`，返回 `text/event-stream`，事件包含 `delta`、`done`、`error`；服务端仍先校验任务所有者、证据存在、模型配置、频率限制和对话上限，流结束后执行引用编号校验并保存用户与助手消息；客户端断开时通过停止事件终止上游请求；

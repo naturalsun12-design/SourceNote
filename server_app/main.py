@@ -72,7 +72,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("workbench")
 
-APP_VERSION = "3.5.0"
+APP_VERSION = "3.5.1"
 
 
 def _resolve_note_options(raw: Any, source_type: str, uid: int | None = None) -> dict[str, Any]:
@@ -2057,119 +2057,7 @@ def _remove_task_files(task: dict[str, Any]) -> None:
 
 # ---------------- Auth API ----------------
 
-@app.get("/api/health")
-def api_health():
-    return {"ok": True, "time": now_text(), "service": "ai-workbench", "version": APP_VERSION}
-
-
-@app.get("/api/auth/status")
-def api_auth_status():
-    info = auth.registration_info()
-    info.update({"app_version": APP_VERSION, "app_name": "AI 能力工作台"})
-    return info
-
-
-@app.post("/api/auth/register")
-async def api_register(request: Request, response: Response):
-    try:
-        body = await request.json()
-    except Exception:
-        body = {}
-    username = str((body or {}).get("username") or "").strip()
-    password = str((body or {}).get("password") or "")
-    invite = str((body or {}).get("invite_code") or "").strip()
-    if not re.fullmatch(r"[A-Za-z0-9_\u4e00-\u9fa5]{2,24}", username):
-        raise HTTPException(400, "用户名需为 2–24 位中文、字母、数字、下划线")
-    if len(password) < 8 or len(password) > 128:
-        raise HTTPException(400, "密码长度需为 8–128 位")
-    if len(invite) > 64:
-        raise HTTPException(400, "邀请码格式不正确")
-    user, err = await asyncio.to_thread(auth.create_user, username, password, invite)
-    if err or not user:
-        raise HTTPException(400, err or "注册失败")
-    if user.get("role") == "admin":
-        with TASKS_LOCK:
-            for t in _tasks:
-                if t.get("id") != SEED_ID and t.get("_userId") is None:
-                    t["_userId"] = user["id"]
-                    auth.save_task(t)
-    token = auth.create_session(user["id"])
-    _set_session_cookie(response, token, request)
-    return {"ok": True, "user": user}
-
-
-@app.post("/api/auth/login")
-async def api_login(request: Request, response: Response):
-    try:
-        body = await request.json()
-    except Exception:
-        body = {}
-    username = str((body or {}).get("username") or "").strip()
-    password = str((body or {}).get("password") or "")
-    if not username or not password:
-        raise HTTPException(400, "请输入用户名和密码")
-    key = _client_ip(request) + "|" + username.lower()
-    now_ts = time.time()
-    with TASKS_LOCK:
-        fails = [x for x in _login_failures.get(key, []) if now_ts - x < 600]
-        _login_failures[key] = fails
-        if len(fails) >= 5:
-            raise HTTPException(429, "登录失败次数过多，请 10 分钟后再试")
-    user = await asyncio.to_thread(auth.authenticate, username, password)
-    if not user:
-        with TASKS_LOCK:
-            _login_failures.setdefault(key, []).append(now_ts)
-        raise HTTPException(401, "用户名或密码错误")
-    with TASKS_LOCK:
-        _login_failures.pop(key, None)
-    token = auth.create_session(user["id"])
-    _set_session_cookie(response, token, request)
-    return {"ok": True, "user": user}
-
-
-@app.post("/api/auth/logout")
-async def api_logout(request: Request, response: Response):
-    token = request.cookies.get(auth.COOKIE_NAME)
-    auth.revoke_session(token)
-    response.delete_cookie(auth.COOKIE_NAME, path="/")
-    return {"ok": True}
-
-
-@app.get("/api/auth/me")
-def api_me(request: Request):
-    token = request.cookies.get(auth.COOKIE_NAME)
-    user = auth.get_user_by_session(token)
-    if not user:
-        raise HTTPException(401, "请先登录")
-    used = user_storage_bytes(user["id"])
-    count, active = _user_counts(user["id"])
-    info = dict(user)
-    info["storage_bytes"] = used
-    info["storage_text"] = human_size(used)
-    info["quota_text"] = human_size(int(user.get("quota_bytes") or 0))
-    info["quota_percent"] = round(min(100, used / max(1, int(user.get("quota_bytes") or 1)) * 100), 1)
-    info["task_count"] = count
-    info["active_tasks"] = active
-    return {"user": info}
-
-
-@app.post("/api/auth/change-password")
-async def api_change_password(request: Request):
-    user = current_user(request)
-    try:
-        body = await request.json()
-    except Exception:
-        body = {}
-    old = str((body or {}).get("old_password") or "")
-    new = str((body or {}).get("new_password") or "")
-    if len(new) < 8 or len(new) > 128:
-        raise HTTPException(400, "新密码长度需为 8–128 位")
-    ok, err = await asyncio.to_thread(
-        auth.change_password, user["id"], old, new, current_token=request.cookies.get(auth.COOKIE_NAME)
-    )
-    if not ok:
-        raise HTTPException(400, err or "修改失败")
-    return {"ok": True}
+# Health and auth routes live in routers/auth.py
 
 
 # ---------------- Admin API ----------------
@@ -4025,6 +3913,11 @@ def index_alias():
 @app.get("/favicon.ico")
 def favicon():
     return JSONResponse({}, status_code=204)
+
+
+from routers import auth as auth_routes
+
+app.include_router(auth_routes.router)
 
 
 @app.on_event("startup")
