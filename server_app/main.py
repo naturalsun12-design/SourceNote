@@ -69,7 +69,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("workbench")
 
-APP_VERSION = "3.3.1"
+APP_VERSION = "3.3.2"
 
 
 def _resolve_note_options(raw: Any, source_type: str, uid: int | None = None) -> dict[str, Any]:
@@ -2201,6 +2201,103 @@ async def api_change_password(request: Request):
 
 # ---------------- Admin API ----------------
 
+SUGGESTED_LLM_MODELS = [
+    {"id": "deepseek-flash", "label": "deepseek-flash（速度优先，默认推荐）"},
+    {"id": "deepseek-v4-pro", "label": "deepseek-v4-pro（高质量 / 深度分析）"},
+]
+
+
+def _admin_system_snapshot() -> dict[str, Any]:
+    """Aggregate-only resource snapshot for the admin panel (no secrets / command lines)."""
+    mem: dict[str, int] = {}
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if ":" not in line:
+                continue
+            key, rest = line.split(":", 1)
+            parts = rest.strip().split()
+            if parts and parts[0].isdigit():
+                mem[key.strip()] = int(parts[0]) * 1024
+    except Exception:
+        mem = {}
+    total = int(mem.get("MemTotal") or 0)
+    available = int(mem.get("MemAvailable") or (mem.get("MemFree", 0) + mem.get("Cached", 0)))
+    used = max(0, total - available)
+    swap_total = int(mem.get("SwapTotal") or 0)
+    swap_free = int(mem.get("SwapFree") or 0)
+    swap_used = max(0, swap_total - swap_free)
+    try:
+        load1, load5, load15 = os.getloadavg()
+    except Exception:
+        load1 = load5 = load15 = 0.0
+    try:
+        uptime_sec = int(float(Path("/proc/uptime").read_text(encoding="utf-8").split()[0]))
+    except Exception:
+        uptime_sec = 0
+    days, rem = divmod(uptime_sec, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes = rem // 60
+    uptime_text = (f"{days}天 " if days else "") + f"{hours}小时{minutes}分"
+    usage = shutil.disk_usage(str(BASE_DIR))
+    with TASKS_LOCK:
+        snap = list(_tasks)
+    running = sum(1 for t in snap if t.get("status") == "running")
+    queued = sum(1 for t in snap if t.get("status") == "queued")
+    whisper_cache = Path(os.environ.get("WHISPER_CACHE_DIR", Path.home() / ".cache" / "faster-whisper"))
+    try:
+        whisper_cache_bytes = dir_size(whisper_cache) if whisper_cache.exists() else 0
+    except Exception:
+        whisper_cache_bytes = 0
+    return {
+        "memory": {
+            "total_bytes": total,
+            "used_bytes": used,
+            "available_bytes": available,
+            "free_bytes": int(mem.get("MemFree") or 0),
+            "cached_bytes": int(mem.get("Cached") or 0) + int(mem.get("SReclaimable") or 0),
+            "swap_total_bytes": swap_total,
+            "swap_used_bytes": swap_used,
+            "total_text": human_size(total),
+            "used_text": human_size(used),
+            "available_text": human_size(available),
+            "swap_total_text": human_size(swap_total),
+            "swap_used_text": human_size(swap_used),
+        },
+        "cpu": {
+            "count": os.cpu_count() or 1,
+            "load_1": round(load1, 2),
+            "load_5": round(load5, 2),
+            "load_15": round(load15, 2),
+        },
+        "uptime_sec": uptime_sec,
+        "uptime_text": uptime_text,
+        "disk": {
+            "total_bytes": usage.total,
+            "used_bytes": usage.used,
+            "free_bytes": usage.free,
+            "total_text": human_size(usage.total),
+            "used_text": human_size(usage.used),
+            "free_text": human_size(usage.free),
+        },
+        "queue": {"running": running, "queued": queued},
+        "asr": {
+            "model": "small",
+            "engine": "faster-whisper",
+            "device": "CPU int8",
+            "cache_bytes": whisper_cache_bytes,
+            "cache_text": human_size(whisper_cache_bytes),
+        },
+        "llm": llm_service.masked_llm_config(),
+        "llm_presets": SUGGESTED_LLM_MODELS,
+    }
+
+
+@app.get("/api/admin/system")
+def api_admin_system(request: Request):
+    require_admin(request)
+    return _admin_system_snapshot()
+
+
 @app.get("/api/admin/users")
 def api_admin_users(request: Request):
     require_admin(request)
@@ -2357,7 +2454,7 @@ async def api_admin_update_settings(request: Request):
 @app.get("/api/admin/llm")
 def api_admin_llm(request: Request):
     require_admin(request)
-    return {"llm": llm_service.masked_llm_config()}
+    return {"llm": llm_service.masked_llm_config(), "suggested_models": SUGGESTED_LLM_MODELS}
 
 
 @app.put("/api/admin/llm")

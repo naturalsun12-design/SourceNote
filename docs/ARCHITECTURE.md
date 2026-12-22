@@ -32,7 +32,7 @@
 - **前端**：单文件 HTML + 内联 CSS / JavaScript，模板由 `server_template.html` 维护
 - **内容处理**：yt-dlp、faster-whisper、feedparser、pypdf、BeautifulSoup、Pillow、qrcode、websocket-client、bcrypt
 - **渲染 / 自动化**：Google Chrome / Chromium CDP（无头长图渲染与社区扫码登录）
-- **AI 笔记**：OpenAI 兼容 Chat Completions 接口，默认 DeepSeek `deepseek-chat`
+- **AI 笔记**：OpenAI 兼容 Chat Completions 接口，默认 DeepSeek `deepseek-flash`（速度优先；可选 `deepseek-v4-pro`）
 
 ### 后端模块
 
@@ -100,7 +100,7 @@
 
 - 接口类型：OpenAI 兼容 Chat Completions 接口
 - 默认 Base URL：`https://api.deepseek.com`
-- 默认模型：`deepseek-chat`
+- 默认模型：`deepseek-flash`（实测接口模型列表：`deepseek-flash`、`deepseek-v4-pro`）
 - API Key 仅保存在后端数据库，管理接口返回掩码，不会回传明文到前端
 - 支持「测试连接」；未配置、未启用或调用失败时明确标注原因并回退到抽取式笔记，不影响任务完成
 
@@ -145,7 +145,7 @@
 
 | 分类 | 方法与路径 | 说明 |
 |---|---|---|
-| 健康检查 | `GET /api/health` | 返回服务名与版本号（当前 v3.3.1） |
+| 健康检查 | `GET /api/health` | 返回服务名与版本号（当前 v3.3.2） |
 | 认证 | `GET /api/auth/status` | 是否已初始化、是否开放注册、是否需邀请码 |
 | 认证 | `POST /api/auth/register` / `POST /api/auth/login` / `POST /api/auth/logout` | 注册 / 登录 / 退出 |
 | 认证 | `GET /api/auth/me` / `POST /api/auth/change-password` | 当前用户信息 / 修改密码 |

@@ -78,7 +78,7 @@ python3 -m uvicorn main:app --host 127.0.0.1 --port 8765
 
 - [架构与 API 说明](docs/ARCHITECTURE.md)：核心流程、后端模块、插件机制、API 概览与已知限制
 - [部署与开发指南](docs/DEPLOYMENT.md)：本地运行、构建、通用服务器部署与环境变量
-- [版本记录](docs/CHANGELOG.md)：v3.3.1 及历史版本更新
+- [版本记录](docs/CHANGELOG.md)：v3.3.2 及历史版本更新
 
 ## 参考项目与致谢
 

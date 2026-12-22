@@ -18,7 +18,7 @@ import auto_note
 import note_options as note_opt
 
 DEFAULT_BASE_URL = "https://api.deepseek.com"
-DEFAULT_MODEL = "deepseek-chat"
+DEFAULT_MODEL = "deepseek-flash"
 DEFAULT_TIMEOUT = 120
 MAX_EVIDENCE_CHARS = 24000
 MAX_EVIDENCE_BLOCKS = 80
