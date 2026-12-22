@@ -1,5 +1,15 @@
 # SourceNote 版本记录
 
+## v3.3.4（2026-12-22）
+
+- 敏感配置加密存储：新增零依赖 `secret_box.py`（HMAC-SHA256 流加密 + 认证校验），`llm_api_key` 与 `community_shared_cookie` 落库自动加密为 `enc:v1:...`，读取自动解密；旧明文配置首次保存自动迁移，密钥保存在 `secret.key`（0600，可用 `WORKBENCH_SECRET_KEY` 覆盖）；
+- 修复 SQLite 写放大与并发覆盖：`save_all_tasks` 不再 `DELETE FROM tasks` 后全表重插，改为逐行 UPSERT；`add_log` 日志持久化改为每 1.5 秒最多写一次（步骤/状态变化仍立即落库）；
+- Whisper 模型进程内懒加载缓存：同一进程连续转写复用已加载模型（可用 `WHISPER_MODEL/DEVICE/COMPUTE_TYPE/CACHE_DIR` 调整），避免每次冷加载约 500MB；
+- 清理 `run_real_task` 中视频分支 return 之后不可达的约 90 行旧版脚本代码；
+- `build_server.py` / `build.py` 去除作者本机外路径硬编码，改为从仓库内已提交产物读取示例数据，干净 clone 可直接重建前端；
+- 视频下载出站请求统一走 `video_service._safe_get`：手动逐跳跟随重定向并在每一跳重新校验公网地址，阻止重定向到内网/本机（含 B站 API、抖音短链/分享页/视频流与音频下载）；
+- README 修正「插件化」表述为「清单驱动的来源入口」，避免误导；安全回归测试扩充至 12 项（含加密往返、防篡改、配置密文落库、任务 UPSERT 行为、SSRF 重定向拦截）。
+
 ## v3.3.3（2026-12-22）
 
 - 修复高危 Cookie 越权：社区抓取不再信任客户端传入的 `platform`，改为按当前 URL 域名白名单附加共享 Cookie，并在每次重定向后重新校验域名；

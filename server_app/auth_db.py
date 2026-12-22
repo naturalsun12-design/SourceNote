@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import sqlite3
@@ -25,6 +26,8 @@ DEFAULT_QUOTA_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 DEFAULT_MAX_TASKS = 20
 
 _AUTH_LOCK = threading.RLock()
+SENSITIVE_SETTING_KEYS = {"llm_api_key", "community_shared_cookie"}
+import secret_box
 
 try:  # bcrypt is preferred when available; PBKDF2 keeps the service usable without it
     import bcrypt  # type: ignore
@@ -187,7 +190,16 @@ def _token_hash(token: str) -> str:
 
 def _get_setting(conn: sqlite3.Connection, key: str, default: str = "") -> str:
     row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
-    return row["value"] if row else default
+    if not row:
+        return default
+    value = row["value"]
+    if key in SENSITIVE_SETTING_KEYS:
+        try:
+            return secret_box.decrypt_text(value)
+        except Exception:
+            logging.getLogger(__name__).warning("敏感配置 %s 解密失败，请重新在管理后台保存", key)
+            return default
+    return value
 
 
 def get_setting(key: str, default: str = "") -> str:
@@ -196,10 +208,11 @@ def get_setting(key: str, default: str = "") -> str:
 
 
 def set_setting(key: str, value: str) -> None:
+    stored = secret_box.encrypt_text(value) if (key in SENSITIVE_SETTING_KEYS and value) else value
     with _AUTH_LOCK, _db() as conn:
         conn.execute(
             "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            (key, value),
+            (key, stored),
         )
         conn.commit()
 
@@ -432,9 +445,10 @@ def save_all_tasks(tasks: list[dict[str, Any]]) -> None:
         stored = {k: v for k, v in t.items() if k != "_cancel"}
         rows.append((tid, t.get("_userId"), json.dumps(stored, ensure_ascii=False), t.get("createdAt") or now, now))
     with _AUTH_LOCK, _db() as conn:
-        conn.execute("DELETE FROM tasks")
+        # Upsert only; never DELETE the whole table (avoids resurrecting concurrently deleted tasks).
         conn.executemany(
-            "INSERT INTO tasks(id,user_id,data,created_at,updated_at) VALUES(?,?,?,?,?)",
+            "INSERT INTO tasks(id,user_id,data,created_at,updated_at) VALUES(?,?,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET user_id=excluded.user_id,data=excluded.data,updated_at=excluded.updated_at",
             rows,
         )
         conn.commit()

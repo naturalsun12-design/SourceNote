@@ -8,6 +8,7 @@ import os
 import re
 import socket
 import subprocess
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -293,6 +294,34 @@ def _write_evidence(archive_dir: Path, records: list[dict[str, Any]]) -> None:
 
 # ---------------- audio transcription ----------------
 
+_WHISPER_CACHE: dict[str, Any] = {}
+_WHISPER_CACHE_LOCK = threading.Lock()
+
+
+def _get_whisper_model():
+    """Lazy singleton cache so repeated tasks don't reload the ~500MB model."""
+    from faster_whisper import WhisperModel
+
+    model_name = os.environ.get("WHISPER_MODEL", "small")
+    device = os.environ.get("WHISPER_DEVICE", "cpu")
+    compute_type = os.environ.get("WHISPER_COMPUTE_TYPE", "int8")
+    download_root = os.environ.get("WHISPER_CACHE_DIR", os.path.expanduser("~/.cache/faster-whisper"))
+    key = f"{model_name}:{device}:{compute_type}:{download_root}"
+    model = _WHISPER_CACHE.get(key)
+    if model is None:
+        with _WHISPER_CACHE_LOCK:
+            model = _WHISPER_CACHE.get(key)
+            if model is None:
+                model = WhisperModel(model_name, device=device, compute_type=compute_type, download_root=download_root)
+                _WHISPER_CACHE[key] = model
+    return model, model_name
+
+
+def clear_whisper_cache() -> None:
+    with _WHISPER_CACHE_LOCK:
+        _WHISPER_CACHE.clear()
+
+
 def transcribe_wav(
     wav_path: Path,
     language: str = "zh",
@@ -300,11 +329,11 @@ def transcribe_wav(
     check_cancel: Callable[[], None] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Transcribe a 16k mono WAV with faster-whisper small (CPU int8)."""
-    from faster_whisper import WhisperModel
-
     if log_fn:
         log_fn("正在加载 faster-whisper small 模型（CPU int8）…")
-    model = WhisperModel("small", device="cpu", compute_type="int8", download_root=os.environ.get("WHISPER_CACHE_DIR", os.path.expanduser("~/.cache/faster-whisper")))
+    model, model_name = _get_whisper_model()
+    if log_fn:
+        log_fn(f"语音转写模型已就绪（{model_name}，进程内缓存复用）")
     if check_cancel:
         check_cancel()
     lang = (language or "zh").strip()

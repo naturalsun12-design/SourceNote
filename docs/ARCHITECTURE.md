@@ -84,7 +84,7 @@
 - 微信公众号不提供扫码，公开文章抓取通常无需 Cookie。
 - 可按 `default / zhihu / weibo / xiaohongshu / wechat` 分别配置，区间显示掩码、更新时间和配置方式（扫码 / 手动）。
 - 所有普通用户共用管理员配置的这份 Cookie；前端和接口只返回掩码状态（如 `••••1234`），扫码接口仅管理员可调用。
-- Cookie 保存在后端 SQLite `settings` 表（`community_shared_cookie`），不写入日志或前端。
+- 共享 Cookie 与 `llm_api_key` 均以 `enc:v1:` 密文保存在后端 SQLite `settings` 表，由 `secret_box.py` 使用本机 `secret.key`（0600）或 `WORKBENCH_SECRET_KEY` 加解密；不写入日志或前端。请妥善备份 `secret.key`，丢失后需在后台重新填写 API Key / Cookie。
 - 共享 Cookie 仅用于读取该账号可见的公开 / 已登录页面；抓取失败或遇登录墙时，界面提示改用「粘贴正文」兜底。
 - 提示：共享的是个人账号登录态，建议使用专用低风险小号；不破解 DRM、不绕过付费墙，不保证第三方平台页面结构长期不变。
 
@@ -185,6 +185,7 @@
 - 扫描版 PDF 无文字层时不支持 OCR；超过 1000 页的 PDF 会被拒绝。
 - 网页文章抓取只支持公网可访问的正文页面，不支持需要登录、强动态渲染或非文章页面。
 - 当前仅支持境内可达来源，不连接海外平台。
+- 仍属单进程、单文件后端架构：`main.py` 尚未按 APIRouter 拆分；SQLite 仍是主要持久层与队列载体；yt-dlp 通用视频下载的完整重定向 IP 固定（防 DNS Rebinding）尚未实现，公网多租户部署前建议加出站代理或防火墙白名单。
 
 ## 7. 参考项目与许可证
 

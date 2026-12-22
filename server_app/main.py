@@ -70,7 +70,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("workbench")
 
-APP_VERSION = "3.3.3"
+APP_VERSION = "3.3.4"
 
 
 def _resolve_note_options(raw: Any, source_type: str, uid: int | None = None) -> dict[str, Any]:
@@ -433,6 +433,9 @@ def save_tasks_locked() -> None:
     auth.save_all_tasks(_tasks)
 
 
+_LOG_PERSIST_AT: dict[str, float] = {}
+
+
 def save_tasks() -> None:
     with TASKS_LOCK:
         save_tasks_locked()
@@ -461,7 +464,12 @@ def add_log(task: dict[str, Any], text: str, cls: str = "lg-info") -> None:
             logs.append({"t": datetime.now().strftime("%H:%M:%S"), "text": line, "cls": cls})
             if len(logs) > 600:
                 del logs[: len(logs) - 600]
-            auth.save_task(task)
+            tid = str(task.get("id") or "")
+            now_mono = time.monotonic()
+            # Log lines are persisted at most every 1.5s; step/status changes still save immediately.
+            if tid and now_mono - _LOG_PERSIST_AT.get(tid, 0.0) >= 1.5:
+                auth.save_task(task)
+                _LOG_PERSIST_AT[tid] = now_mono
 
 
 def step_index(task: dict[str, Any], key: str) -> int:
@@ -1062,101 +1070,7 @@ def run_real_task(task: dict[str, Any], archive_dir: Path, out_dir: Path, work_d
     add_log(task, f"来源：{src_url} · 类型：{'视频' if kind == 'video' else '图文'} · 关键帧：{kf}")
     set_step(task, "parse", "done")
 
-    if kind == "video":
-        # 1) open target page for browser AI subtitle route
-        set_step(task, "subtitle", "running")
-        login = bili_login_status()
-        add_log(task, f"服务器浏览器登录态：{login.get('detail')}")
-        try:
-            page = open_video_page(src_url)
-            add_log(task, f"已打开视频页面：{(page.get('info') or {}).get('title') or src_url}")
-        except Exception as exc:
-            add_log(task, f"打开视频页面失败（继续尝试公开字幕/转写）：{exc}", "lg-error")
-
-        cmd = [
-            VENV_PY, str(SCRIPTS_DIR / "run_bili_note.py"), src_url,
-            "--work-dir", str(work_dir), "--archive-dir", str(archive_dir),
-            "--parts", "all", "--browser", "edge", "--edge-cdp-url", "http://127.0.0.1:9222",
-            "--subtitle-mode", "auto", "--visual-review", kf,
-        ]
-        if form.get("comments"):
-            cmd.append("--comments")
-        rc = run_stream(task, cmd, timeout=900)
-        try:
-            close_bili_video_tabs()
-        except Exception:
-            pass
-        stats = subtitle_stats(work_dir)
-        pre = {}
-        try:
-            vp = work_dir / "visual_preflight.json"
-            if vp.exists():
-                pre = json.loads(vp.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-        if stats["chars"] > 0:
-            add_log(task, f"字幕就绪：来源 {stats['source']} · {stats['lines']} 行 / {stats['chars']} 字")
-            set_step(task, "subtitle", "done")
-        else:
-            add_log(task, f"未取得可用字幕（run rc={rc}），进入语音转写兜底", "lg-error")
-            set_step(task, "subtitle", "done")
-
-        # 2) ASR fallback
-        set_step(task, "asr", "running")
-        if stats["chars"] <= 0:
-            add_log(task, "下载音频并使用 faster-whisper small（CPU int8）转写；长视频可能需要数分钟…")
-            asr_cmd = [
-                VENV_PY, str(SCRIPTS_DIR / "extract_bilibili.py"), src_url,
-                "--out", str(work_dir), "--parts", "all", "--download-audio", "--transcribe",
-                "--asr-backend", "faster-whisper", "--asr-model", "small",
-                "--asr-compute-type", "int8", "--asr-language", "zh", "--force",
-            ]
-            asr_rc = run_stream(task, asr_cmd, env_extra={"HF_ENDPOINT": "https://hf-mirror.com"}, timeout=2400)
-            stats2 = subtitle_stats(work_dir)
-            if stats2["chars"] > 0:
-                add_log(task, f"语音转写完成：{stats2['lines']} 行 / {stats2['chars']} 字")
-                # Rebuild archive with transcript evidence (clear prior metadata-only archive)
-                shutil.rmtree(archive_dir, ignore_errors=True)
-                archive_dir.mkdir(parents=True, exist_ok=True)
-                rebuild_cmd = [
-                    VENV_PY, str(SCRIPTS_DIR / "run_bili_note.py"), src_url,
-                    "--work-dir", str(work_dir), "--archive-dir", str(archive_dir),
-                    "--parts", "all", "--subtitle-mode", "none", "--visual-review", kf,
-                ]
-                if form.get("comments"):
-                    rebuild_cmd.append("--comments")
-                run_stream(task, rebuild_cmd, timeout=600)
-                stats = subtitle_stats(work_dir)
-            else:
-                add_log(task, f"语音转写未产生文本（rc={asr_rc}），将基于现有元数据生成有限笔记", "lg-error")
-            set_step(task, "asr", "done")
-        else:
-            add_log(task, "已有字幕/转写文本，跳过语音转写")
-            set_step(task, "asr", "done")
-
-        # comments step
-        if "comments" in [s["key"] for s in task["steps"]]:
-            set_step(task, "comments", "running")
-            comments_file = work_dir / "comments.md"
-            if not comments_file.exists():
-                comments_file = archive_dir / "comments" / "comments.md"
-            if comments_file.exists():
-                add_log(task, "评论区已抓取并归档")
-            else:
-                add_log(task, "未发现评论产物（评论区可能关闭或接口受限）", "lg-error")
-            set_step(task, "comments", "done")
-
-        # keyframes step
-        if "keyframes" in [s["key"] for s in task["steps"]]:
-            set_step(task, "keyframes", "running")
-            sheet = work_dir / "keyframes" / "contact_sheet.png"
-            manifest = work_dir / "keyframes_manifest.json"
-            if sheet.exists() and manifest.exists():
-                add_log(task, f"关键帧联系图已生成：{sheet.name}")
-            else:
-                add_log(task, "关键帧抽取未生成联系图（可能受视频下载限制），已保留字幕与图文结果", "lg-error")
-            set_step(task, "keyframes", "done")
-    else:
+    if kind != "video":
         # opus / dynamic
         for key in ["opus"]:
             set_step(task, key, "running")

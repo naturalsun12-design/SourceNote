@@ -13,7 +13,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, urljoin, urlparse
 
 import requests
 
@@ -26,6 +26,26 @@ ALLOWED_UPLOAD_EXTS = {
 }
 MAX_UPLOAD_BYTES = 300 * 1024 * 1024
 MAX_MEDIA_SECONDS = 3 * 3600
+
+
+def _safe_get(url: str, *, headers: dict[str, str] | None = None, timeout: Any = 20,
+              stream: bool = False, max_hops: int = 5, cookies: Any = None) -> requests.Response:
+    """GET with manual redirect following that re-validates every hop (blocks SSRF redirects)."""
+    current = url
+    for hop in range(max_hops + 1):
+        content.validate_public_url(current)
+        resp = requests.get(current, headers=headers, cookies=cookies, timeout=timeout, stream=stream, allow_redirects=False)
+        if resp.is_redirect:
+            loc = resp.headers.get("Location") or resp.headers.get("location")
+            resp.close()
+            if not loc:
+                raise RuntimeError("重定向响应缺少 Location")
+            if hop >= max_hops:
+                raise RuntimeError("重定向次数过多")
+            current = urljoin(current, loc)
+            continue
+        return resp
+    raise RuntimeError("重定向次数过多")
 
 PLATFORMS = {
     "bilibili.com": "B站", "b23.tv": "B站",
@@ -157,7 +177,7 @@ def _bilibili_public_subtitles(info: dict[str, Any]) -> list[dict[str, Any]]:
         if surl.startswith("//"):
             surl = "https:" + surl
         try:
-            resp = requests.get(surl, headers=bili.bili_headers(f"https://www.bilibili.com/video/{bvid}"), cookies=bili.buvid_cookies(), timeout=20)
+            resp = _safe_get(surl, headers=bili.bili_headers(f"https://www.bilibili.com/video/{bvid}"), cookies=bili.buvid_cookies(), timeout=20)
             data = resp.json()
             body = data.get("body") or []
             segs: list[dict[str, Any]] = []
@@ -260,7 +280,7 @@ def _douyin_video_id(url: str) -> str:
     if host == "v.douyin.com" or host.endswith(".douyin.com"):
         # Short share links (v.douyin.com/xxxx/) need one redirect resolution.
         try:
-            resp = requests.get(url, headers=DOUYIN_HEADERS, timeout=(8, 15), allow_redirects=True, stream=True)
+            resp = _safe_get(url, headers=DOUYIN_HEADERS, timeout=(8, 15), stream=True)
             final_url = resp.url
             status = resp.status_code
             resp.close()
@@ -316,7 +336,7 @@ def _douyin_resolve_info(url: str) -> dict[str, Any]:
     aweme_id = _douyin_video_id(url)
     share_url = f"https://www.iesdouyin.com/share/video/{aweme_id}/"
     try:
-        resp = requests.get(share_url, headers=DOUYIN_HEADERS, timeout=(8, 25), allow_redirects=True)
+        resp = _safe_get(share_url, headers=DOUYIN_HEADERS, timeout=(8, 25))
     except Exception as exc:
         raise RuntimeError(f"抖音分享页访问失败：{str(exc)[:120]}") from exc
     if resp.status_code >= 400:
@@ -458,7 +478,7 @@ def _download_douyin_media(
         part = work_dir / "media.mp4.part"
         part.unlink(missing_ok=True)
         try:
-            with requests.get(media_url, headers=headers, stream=True, timeout=(15, 120), allow_redirects=True) as resp:
+            with _safe_get(media_url, headers=headers, stream=True, timeout=(15, 120)) as resp:
                 if resp.status_code not in (200, 206):
                     last_error = f"{label} 视频流返回 HTTP {resp.status_code}"
                     continue
@@ -745,7 +765,7 @@ def _download_bilibili_audio(url: str, work_dir: Path, log_fn: Callable[[str], N
     }
     total = 0
     chunks = 0
-    with requests.get(audio_url, headers=headers, stream=True, timeout=60) as resp:
+    with _safe_get(audio_url, headers=headers, stream=True, timeout=60) as resp:
         if resp.status_code >= 400:
             raise RuntimeError(f"下载 B站音频失败：HTTP {resp.status_code}")
         with media.open("wb") as fw:
