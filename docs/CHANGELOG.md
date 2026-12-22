@@ -1,5 +1,12 @@
 # SourceNote 版本记录
 
+## v3.5.2（2026-12-22）
+
+- 视频解析提速：B 站字幕获取复用服务器无头浏览器登录态 Cookie（`BILI_USE_LOGIN_SUBTITLES` 可关闭），优先选择中文 AI 字幕，字幕结果做 10 分钟内存缓存；命中登录态字幕时跳过音频下载、ffmpeg 和 Whisper 转写；
+- Whisper 优化：显式按 `WHISPER_CPU_THREADS`（默认最多 4 核）设置 `cpu_threads`，服务启动后台预热模型（`WHISPER_PRELOAD=1`，可用内存低于 1200MB 时跳过）；
+- 任务日志新增字幕检测耗时、模型加载耗时、转写用时、音频时长与实时倍率；管理员系统接口的 `asr` 字段展示模型是否已加载、线程数与可用内存；
+- 回归测试增加到 18 项，41 项冒烟测试继续通过。
+
 ## v3.5.1（2026-12-22）
 
 - 开始拆分 `main.py` 路由：新增 `server_app/routers/` 包，健康检查与认证接口（`/api/health`、`/api/auth/status|register|login|logout|me|change-password`）迁移到 `routers/auth.py` 的 FastAPI `APIRouter`，`main.py` 通过 `app.include_router()` 注册；接口路径、请求与响应结构保持不变；

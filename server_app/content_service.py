@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import logging
 import os
 import re
 import socket
 import subprocess
 import threading
+import time
+import wave
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -21,6 +24,8 @@ import auto_note
 import llm_service
 import note_options as note_opt
 import url_utils
+
+log = logging.getLogger("workbench")
 
 ALLOWED_AUDIO_EXTS = {
     ".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg", ".opus", ".webm", ".wma", ".amr",
@@ -296,6 +301,23 @@ def _write_evidence(archive_dir: Path, records: list[dict[str, Any]]) -> None:
 
 _WHISPER_CACHE: dict[str, Any] = {}
 _WHISPER_CACHE_LOCK = threading.Lock()
+_WHISPER_STATE: dict[str, Any] = {
+    "loaded": False,
+    "model": "",
+    "cpu_threads": 0,
+    "load_sec": 0.0,
+    "loaded_at": "",
+}
+
+
+def _whisper_cpu_threads() -> int:
+    try:
+        configured = int(os.environ.get("WHISPER_CPU_THREADS", "0") or 0)
+    except ValueError:
+        configured = 0
+    if configured > 0:
+        return configured
+    return max(1, min(4, os.cpu_count() or 4))
 
 
 def _get_whisper_model():
@@ -305,21 +327,70 @@ def _get_whisper_model():
     model_name = os.environ.get("WHISPER_MODEL", "small")
     device = os.environ.get("WHISPER_DEVICE", "cpu")
     compute_type = os.environ.get("WHISPER_COMPUTE_TYPE", "int8")
+    cpu_threads = _whisper_cpu_threads()
     download_root = os.environ.get("WHISPER_CACHE_DIR", os.path.expanduser("~/.cache/faster-whisper"))
-    key = f"{model_name}:{device}:{compute_type}:{download_root}"
+    key = f"{model_name}:{device}:{compute_type}:{download_root}:{cpu_threads}"
     model = _WHISPER_CACHE.get(key)
     if model is None:
         with _WHISPER_CACHE_LOCK:
             model = _WHISPER_CACHE.get(key)
             if model is None:
-                model = WhisperModel(model_name, device=device, compute_type=compute_type, download_root=download_root)
+                started = time.time()
+                model = WhisperModel(
+                    model_name,
+                    device=device,
+                    compute_type=compute_type,
+                    download_root=download_root,
+                    cpu_threads=cpu_threads,
+                    num_workers=1,
+                )
                 _WHISPER_CACHE[key] = model
+                _WHISPER_STATE.update({
+                    "loaded": True,
+                    "model": model_name,
+                    "cpu_threads": cpu_threads,
+                    "load_sec": round(time.time() - started, 2),
+                    "loaded_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                })
     return model, model_name
 
 
 def clear_whisper_cache() -> None:
     with _WHISPER_CACHE_LOCK:
         _WHISPER_CACHE.clear()
+        _WHISPER_STATE.update({"loaded": False})
+
+
+def whisper_status() -> dict[str, Any]:
+    model_name = os.environ.get("WHISPER_MODEL", "small")
+    out = {
+        "loaded": bool(_WHISPER_STATE.get("loaded")),
+        "model": str(_WHISPER_STATE.get("model") or model_name),
+        "cpu_threads": int(_WHISPER_STATE.get("cpu_threads") or _whisper_cpu_threads()),
+        "load_sec": float(_WHISPER_STATE.get("load_sec") or 0),
+        "loaded_at": str(_WHISPER_STATE.get("loaded_at") or ""),
+        "preload_enabled": os.environ.get("WHISPER_PRELOAD", "1").strip().lower() not in ("0", "false", "no", "off"),
+    }
+    return out
+
+
+def preload_whisper_model() -> bool:
+    """Load the model once so the first video task does not pay the cold-start cost."""
+    try:
+        _get_whisper_model()
+        return True
+    except Exception as exc:
+        log.warning("whisper preload failed: %s", exc)
+        return False
+
+
+def _wav_duration_seconds(path: Path) -> float:
+    try:
+        with wave.open(str(path), "rb") as wf:
+            rate = wf.getframerate() or 1
+            return round(wf.getnframes() / float(rate), 2)
+    except Exception:
+        return 0.0
 
 
 def transcribe_wav(
@@ -331,9 +402,11 @@ def transcribe_wav(
     """Transcribe a 16k mono WAV with faster-whisper small (CPU int8)."""
     if log_fn:
         log_fn("正在加载 faster-whisper small 模型（CPU int8）…")
+    load_started = time.time()
     model, model_name = _get_whisper_model()
+    load_sec = time.time() - load_started
     if log_fn:
-        log_fn(f"语音转写模型已就绪（{model_name}，进程内缓存复用）")
+        log_fn(f"语音转写模型已就绪（{model_name}，{_whisper_cpu_threads()} 线程，进程内缓存复用）")
     if check_cancel:
         check_cancel()
     lang = (language or "zh").strip()
@@ -346,6 +419,7 @@ def transcribe_wav(
         kwargs["language"] = lang_map.get(lang.lower(), lang_map.get(lang, lang))
         if kwargs["language"] == "zh":
             kwargs["initial_prompt"] = "以下是普通话录音内容，请使用简体中文并加上标点符号。"
+    asr_started = time.time()
     segments_iter, info = model.transcribe(str(wav_path), **kwargs)
     segments: list[dict[str, Any]] = []
     for seg in segments_iter:
@@ -357,7 +431,21 @@ def transcribe_wav(
         segments.append({"start": round(float(seg.start or 0), 2), "end": round(float(seg.end or 0), 2), "text": text})
         if log_fn and len(segments) % 12 == 0:
             log_fn(f"语音转写进行中：已识别 {len(segments)} 段，进度至 {fmt_ts(seg.end)}")
-    meta = {"language": getattr(info, "language", lang), "language_probability": round(float(getattr(info, "language_probability", 0) or 0), 3)}
+    elapsed_sec = round(time.time() - asr_started, 2)
+    audio_sec = _wav_duration_seconds(Path(wav_path))
+    realtime_factor = round(audio_sec / elapsed_sec, 2) if elapsed_sec > 0 and audio_sec > 0 else 0.0
+    if log_fn:
+        log_fn(f"语音转写完成：用时 {elapsed_sec} 秒 · 音频 {fmt_ts(audio_sec)} · 实时倍率 {realtime_factor}x · 模型加载 {round(load_sec, 2)} 秒")
+    meta = {
+        "language": getattr(info, "language", lang),
+        "language_probability": round(float(getattr(info, "language_probability", 0) or 0), 3),
+        "model": model_name,
+        "cpu_threads": _whisper_cpu_threads(),
+        "elapsed_sec": elapsed_sec,
+        "audio_sec": audio_sec,
+        "realtime_factor": realtime_factor,
+        "model_load_sec": round(load_sec, 2),
+    }
     return segments, meta
 
 

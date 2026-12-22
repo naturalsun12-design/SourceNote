@@ -145,7 +145,7 @@
 
 | 分类 | 方法与路径 | 说明 |
 |---|---|---|
-| 健康检查 | `GET /api/health` | 返回服务名与版本号（当前 v3.5.1；路由位于 `routers/auth.py`） |
+| 健康检查 | `GET /api/health` | 返回服务名与版本号（当前 v3.5.2；路由位于 `routers/auth.py`） |
 | 认证 | `GET /api/auth/status` | 是否已初始化、是否开放注册、是否需邀请码 |
 | 认证 | `POST /api/auth/register` / `POST /api/auth/login` / `POST /api/auth/logout` | 注册 / 登录 / 退出 |
 | 认证 | `GET /api/auth/me` / `POST /api/auth/change-password` | 当前用户信息 / 修改密码 |

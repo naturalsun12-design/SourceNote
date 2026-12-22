@@ -10,6 +10,7 @@ _TMP_DIR = tempfile.mkdtemp(prefix="workbench_test_")
 os.environ.setdefault("WORKBENCH_BASE_DIR", _TMP_DIR)
 os.environ["WORKBENCH_DB"] = str(Path(_TMP_DIR) / "test.db")
 os.environ["WORKBENCH_SECRET_KEY_FILE"] = str(Path(_TMP_DIR) / "secret.key")
+os.environ["WORKBENCH_TESTING"] = "1"
 sys.path.insert(0, str(ROOT / "server_app"))
 
 import community_service as cs  # noqa: E402
@@ -242,6 +243,70 @@ class TaskRuntimeV340Test(unittest.TestCase):
             ls.requests.post = orig_post
             ls._prepare_task_question = orig_prepare
             ls._call_llm_stream = orig_stream
+
+
+class TaskRuntimeV352Test(unittest.TestCase):
+    def test_whisper_threads_and_status(self):
+        import content_service as c
+        old = os.environ.get("WHISPER_CPU_THREADS")
+        try:
+            os.environ["WHISPER_CPU_THREADS"] = "3"
+            self.assertEqual(c._whisper_cpu_threads(), 3)
+            os.environ.pop("WHISPER_CPU_THREADS", None)
+            self.assertGreaterEqual(c._whisper_cpu_threads(), 1)
+            self.assertLessEqual(c._whisper_cpu_threads(), 4)
+            st = c.whisper_status()
+            self.assertIn("loaded", st)
+            self.assertIn("preload_enabled", st)
+        finally:
+            if old is None:
+                os.environ.pop("WHISPER_CPU_THREADS", None)
+            else:
+                os.environ["WHISPER_CPU_THREADS"] = old
+
+    def test_bili_logged_in_subtitles_prefer_ai_and_cache(self):
+        import video_service as vs
+        class FakeResp:
+            status_code = 200
+            def __init__(self, payload):
+                self._payload = payload
+            def json(self):
+                return self._payload
+        calls = []
+        def fake_get(url, **kw):
+            calls.append(("get", url, kw.get("cookies") or {}))
+            return FakeResp({"data": {"subtitle": {"subtitles": [
+                {"lan": "en", "subtitle_url": "//example.com/en.json"},
+                {"lan": "ai-zh", "subtitle_url": "//example.com/zh.json"},
+            ]}}})
+        def fake_safe_get(url, **kw):
+            calls.append(("safe", url, kw.get("cookies") or {}))
+            return FakeResp({"body": [{"from": 0, "to": 2.5, "content": "登录态字幕测试"}]})
+        orig_req = vs._bili_request_cookies
+        orig_get = vs.requests.get
+        orig_safe = vs._safe_get
+        orig_buvid = vs.bili.buvid_cookies
+        orig_cdp = vs.bili.get_cdp_cookies
+        try:
+            vs._BILI_SUB_CACHE.clear()
+            vs._bili_request_cookies = lambda: {"SESSDATA": "login-cookie", "buvid3": "b"}
+            vs.requests.get = fake_get
+            vs._safe_get = fake_safe_get
+            segs = vs._bilibili_public_subtitles({"bvid": "BVTEST", "cid": 123})
+            self.assertEqual(segs[0]["text"], "登录态字幕测试")
+            self.assertEqual(calls[0][2].get("SESSDATA"), "login-cookie")
+            self.assertTrue(calls[1][1].endswith("/zh.json"))
+            count = len(calls)
+            segs2 = vs._bilibili_public_subtitles({"bvid": "BVTEST", "cid": 123})
+            self.assertEqual(segs2[0]["text"], "登录态字幕测试")
+            self.assertEqual(len(calls), count)
+        finally:
+            vs._bili_request_cookies = orig_req
+            vs.requests.get = orig_get
+            vs._safe_get = orig_safe
+            vs.bili.buvid_cookies = orig_buvid
+            vs.bili.get_cdp_cookies = orig_cdp
+            vs._BILI_SUB_CACHE.clear()
 
 
 if __name__ == "__main__":

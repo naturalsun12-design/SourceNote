@@ -72,7 +72,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("workbench")
 
-APP_VERSION = "3.5.1"
+APP_VERSION = "3.5.2"
 
 
 def _resolve_note_options(raw: Any, source_type: str, uid: int | None = None) -> dict[str, Any]:
@@ -176,6 +176,25 @@ def _mem_available_mb() -> int | None:
     except Exception:
         pass
     return None
+
+
+def _preload_whisper_if_needed() -> None:
+    flag = os.environ.get("WHISPER_PRELOAD", "1").strip().lower()
+    if flag in ("0", "false", "no", "off"):
+        return
+    if os.environ.get("WORKBENCH_TESTING", "0").strip().lower() in ("1", "true", "yes", "on"):
+        return
+    try:
+        min_mem = int(os.environ.get("WHISPER_PRELOAD_MIN_MEM_MB", "1200"))
+    except ValueError:
+        min_mem = 1200
+    avail = _mem_available_mb()
+    if avail is not None and avail < min_mem:
+        log.info("whisper preload skipped: available memory %d MB < %d MB", avail, min_mem)
+        return
+    log.info("whisper preload started model=%s threads=%s", os.environ.get("WHISPER_MODEL", "small"), content._whisper_cpu_threads())
+    ok = content.preload_whisper_model()
+    log.info("whisper preload %s", "ready" if ok else "failed")
 
 
 def _lane_lock_for(task: dict[str, Any]) -> threading.Lock:
@@ -1565,11 +1584,13 @@ def run_video_source_task(task: dict[str, Any], archive_dir: Path, out_dir: Path
 
         check_cancel(task)
         set_step(task, "subtitle", "running")
+        subtitle_started = time.time()
         try:
             sub_segs, sub_name, _meta = video_service._download_subtitles(url, work_dir, language)
         except Exception as exc:
             add_log(task, f"平台字幕获取失败，转为语音转写：{str(exc)[:160]}", "lg-warn")
             sub_segs, sub_name = [], ""
+        add_log(task, f"字幕检测用时 {round(time.time() - subtitle_started, 2)} 秒")
         if sub_segs:
             segments = sub_segs
             subtitle_source = f"平台字幕（{sub_name or 'auto'}）"
@@ -2142,11 +2163,13 @@ def _admin_system_snapshot() -> dict[str, Any]:
         },
         "queue": {"running": running, "queued": queued},
         "asr": {
-            "model": "small",
+            **content.whisper_status(),
+            "model": os.environ.get("WHISPER_MODEL", "small"),
             "engine": "faster-whisper",
             "device": "CPU int8",
             "cache_bytes": whisper_cache_bytes,
             "cache_text": human_size(whisper_cache_bytes),
+            "mem_available_mb": _mem_available_mb(),
         },
         "llm": llm_service.masked_llm_config(),
         "llm_presets": SUGGESTED_LLM_MODELS,
@@ -3928,3 +3951,7 @@ def on_startup():
     except Exception as exc:
         log.warning("seed assets init failed: %s", exc)
     log.info("workbench startup, version=%s, tasks=%d, users=%d", APP_VERSION, len(_tasks), len(auth.list_users()))
+    try:
+        threading.Thread(target=_preload_whisper_if_needed, daemon=True, name="whisper-preload").start()
+    except Exception as exc:
+        log.warning("whisper preload thread failed: %s", exc)

@@ -8,8 +8,11 @@ faster-whisper -> unified VID-E evidence blocks -> DeepSeek note / score / longi
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
+import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -19,6 +22,38 @@ import requests
 
 import bili_service as bili
 import content_service as content
+
+# Short-lived cache for Bilibili login cookies read through CDP and subtitle results.
+_BILI_COOKIE_CACHE: dict[str, Any] = {"ts": 0.0, "cookies": {}}
+_BILI_COOKIE_LOCK = threading.Lock()
+_BILI_SUB_CACHE: dict[tuple[str, str], tuple[float, list[dict[str, Any]]]] = {}
+_BILI_SUB_LOCK = threading.Lock()
+
+
+def _bili_request_cookies() -> dict[str, str]:
+    """Return buvid cookies merged with the server browser's Bilibili login cookies."""
+    enabled = os.environ.get("BILI_USE_LOGIN_SUBTITLES", "1").strip().lower() not in ("0", "false", "no", "off")
+    now_ts = time.time()
+    if enabled:
+        with _BILI_COOKIE_LOCK:
+            cached = _BILI_COOKIE_CACHE.get("cookies") or {}
+            if cached and now_ts - float(_BILI_COOKIE_CACHE.get("ts") or 0) < 60:
+                merged = bili.buvid_cookies()
+                merged.update(cached)
+                return merged
+        cookies: dict[str, str] = {}
+        try:
+            cookies = bili.get_cdp_cookies() or {}
+        except Exception:
+            cookies = {}
+        cookies = {str(k): str(v) for k, v in cookies.items() if k and v}
+        if cookies:
+            with _BILI_COOKIE_LOCK:
+                _BILI_COOKIE_CACHE["ts"] = now_ts
+                _BILI_COOKIE_CACHE["cookies"] = dict(cookies)
+    merged = bili.buvid_cookies()
+    merged.update(cookies if enabled else {})
+    return merged
 
 ALLOWED_UPLOAD_EXTS = {
     ".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg", ".opus", ".webm", ".wma", ".amr",
@@ -158,26 +193,59 @@ def _bilibili_video_info(url: str) -> dict[str, Any]:
 
 
 def _bilibili_public_subtitles(info: dict[str, Any]) -> list[dict[str, Any]]:
-    """Fetch public CC subtitles if the uploader provided any; AI subtitles need login."""
+    """Fetch Bilibili subtitles, including AI subtitles available to the logged-in server browser."""
     cid = info.get("cid")
     bvid = info.get("bvid")
     if not cid or not bvid:
         return []
-    try:
-        pv = bili.bili_api("https://api.bilibili.com/x/player/v2", {"bvid": bvid, "cid": cid})
-        subs = (((pv.get("data") or {}).get("subtitle") or {}).get("subtitles") or [])
-    except Exception:
-        return []
-    for item in subs:
-        if not isinstance(item, dict):
-            continue
+    cache_key = (str(bvid), str(cid))
+    now_ts = time.time()
+    with _BILI_SUB_LOCK:
+        cached = _BILI_SUB_CACHE.get(cache_key)
+        if cached and now_ts - cached[0] < 600:
+            return [dict(s) for s in cached[1]]
+    cookies = _bili_request_cookies()
+    headers = bili.bili_headers(f"https://www.bilibili.com/video/{bvid}")
+    pv: dict[str, Any] = {}
+    for _ in range(2):
+        try:
+            resp = requests.get(
+                "https://api.bilibili.com/x/player/v2",
+                params={"bvid": bvid, "cid": cid},
+                headers=headers,
+                cookies=cookies,
+                timeout=12,
+            )
+            if resp.status_code == 412:
+                time.sleep(0.6)
+                continue
+            pv = resp.json()
+            break
+        except Exception:
+            time.sleep(0.4)
+    subs = (((pv.get("data") or {}).get("subtitle") or {}).get("subtitles") or [])
+    if not isinstance(subs, list):
+        subs = []
+
+    def _subtitle_rank(item: dict[str, Any]) -> tuple[int, int]:
+        lan = str(item.get("lan") or "").lower()
+        if lan in ("ai-zh", "zh-cn", "zh-hans", "zh"):
+            return (0, 0)
+        if "zh" in lan:
+            return (1, 0)
+        if lan.startswith("ai-"):
+            return (2, 0)
+        return (3, 0)
+
+    ordered = sorted([x for x in subs if isinstance(x, dict)], key=_subtitle_rank)
+    for item in ordered:
         surl = str(item.get("subtitle_url") or item.get("subtitle_url_v2") or "").strip()
         if not surl:
             continue
         if surl.startswith("//"):
             surl = "https:" + surl
         try:
-            resp = _safe_get(surl, headers=bili.bili_headers(f"https://www.bilibili.com/video/{bvid}"), cookies=bili.buvid_cookies(), timeout=20)
+            resp = _safe_get(surl, headers=headers, cookies=cookies, timeout=20)
             data = resp.json()
             body = data.get("body") or []
             segs: list[dict[str, Any]] = []
@@ -194,6 +262,11 @@ def _bilibili_public_subtitles(info: dict[str, Any]) -> list[dict[str, Any]]:
                 else:
                     segs.append({"start": round(start, 2), "end": round(end, 2), "text": text})
             if segs:
+                with _BILI_SUB_LOCK:
+                    _BILI_SUB_CACHE[cache_key] = (time.time(), [dict(s) for s in segs])
+                    if len(_BILI_SUB_CACHE) > 200:
+                        for k in sorted(_BILI_SUB_CACHE, key=lambda x: _BILI_SUB_CACHE[x][0])[:50]:
+                            _BILI_SUB_CACHE.pop(k, None)
                 return segs
         except Exception:
             continue
@@ -228,9 +301,9 @@ def _bilibili_preflight(url: str) -> dict[str, Any]:
         "durationSec": round(duration, 1),
         "durationText": content.fmt_duration_text(duration) if duration else "",
         "hasSubtitle": has_sub,
-        "subtitleLangs": ["public-cc"] if has_sub else [],
-        "subtitleSource": "平台公开字幕" if has_sub else "语音转写（faster-whisper）",
-        "recommendation": "检测到公开字幕，将优先使用字幕并保留时间戳" if has_sub else "未检测到公开字幕，将下载音频后使用 faster-whisper 转写",
+        "subtitleLangs": ["B站字幕"] if has_sub else [],
+        "subtitleSource": "B站字幕（公开 / AI）" if has_sub else "语音转写（faster-whisper）",
+        "recommendation": "检测到平台或登录态字幕，将优先使用字幕并保留时间戳" if has_sub else "未检测到可用字幕，将下载音频后使用 faster-whisper 转写",
         "risk": "low",
     }
 
