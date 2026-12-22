@@ -288,6 +288,8 @@ def _build_prompt(records: list[dict[str, Any]], source_type: str, title: str, o
         + structure
         + extra +
         f"6. 笔记正文总字数严格控制在 {low}–{high} 个汉字以内：建议落在 {low}–{max(low + 150, int(high * 0.85))} 字，绝对不能超过 {high} 字；宁可精炼也不要重复展开。不要输出脚注定义，不要输出代码围栏，只输出 Markdown 正文。\n"
+        "7. 先抽象再展开：同一观点只在一个章节完整说明，其他章节若需提及只用一句话呼应，禁止重复罗列同一结论。"
+        "“内容脉络”只列关键转折节点并合并重复片段，不要把证据逐条复述成流水账；优先提炼可迁移的方法、判断依据与行动建议。\n"
     )
     user_prompt = (
         "\n".join(ctx_info)

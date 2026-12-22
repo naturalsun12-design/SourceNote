@@ -15,7 +15,7 @@
         │
         ├─ 字幕 / 语音转写 / 正文抓取 / 章节解析
         ├─ 证据归档（来源、定位信息、证据块编号）
-        ├─ DeepSeek 证据化学习笔记（失败回退抽取式）
+        ├─ 统一后台模型笔记（7 类来源共用，失败时明确标注并回退抽取式）
         ├─ 验收评分（字数、压缩比、证据覆盖等）
         ├─ 无头 Chrome 渲染图文长图 PNG
         └─ 打包 Markdown / 原文 / 证据索引 / 评分 / ZIP
@@ -42,14 +42,14 @@
 | `server_app/auth_db.py` | SQLite 用户、会话、配额、设置与任务索引 |
 | `server_app/content_service.py` | 录音 / 网页文章抓取、转写、证据与产物 |
 | `server_app/rss_service.py` | RSS / Atom 解析、单篇回退抓取、RSS 证据归档 |
-| `server_app/video_service.py` | yt-dlp 元数据 / 字幕探测、音频抽取、视频证据归档 |
+| `server_app/video_service.py` | yt-dlp（其他平台）与内置 B站公开 API 的元数据 / 字幕探测、音频下载与转码、视频证据归档、B站评论归档 |
 | `server_app/book_service.py` | EPUB / PDF / TXT / MD 解析、章节切分、书籍证据归档 |
 | `server_app/community_service.py` | 社区平台识别、共享 Cookie、正文 / 评论抓取与粘贴兜底 |
 | `server_app/community_qr_service.py` | 知乎 / 微博 / 小红书共享 Cookie 扫码登录与状态轮询 |
 | `server_app/url_utils.py` | 从平台分享文案中提取干净 http(s) 链接（前后端一致规则） |
 | `server_app/llm_service.py` | OpenAI 兼容模型笔记生成与连接测试 |
 | `server_app/auto_note.py` | 抽取式笔记回退与证据组织 |
-| `server_app/bili_service.py` | B站预检、登录态、提取封装、环境自检 |
+| `server_app/bili_service.py` | B站预检、登录态、环境自检；视频解析由内置 `video_service` 完成，不依赖仓库外脚本 |
 | `server_app/render_long_image.py` | 无头 Chrome 渲染图文长图 |
 | `server_app/manage_users.py` | 命令行管理脚本 |
 
@@ -69,7 +69,8 @@
 ### 多源解析组件
 
 - `feedparser`：RSS / Atom 解析（未安装时使用标准库兜底）
-- `yt-dlp`：境内视频 / 播客链接元数据与字幕探测、音频下载
+- `yt-dlp`：其他境内视频 / 播客链接元数据与字幕探测、音频下载
+- 内置 B站公开 API 解析：`x/web-interface/view`、`playurl`、公开字幕与公开评论（通过公开 `buvid3/buvid4` Cookie 访问，无需部署额外脚本）
 - `pypdf`：文字版 PDF 解析
 
 ### 社区共享 Cookie
@@ -87,8 +88,9 @@
 
 ### 视频 / 播客与书籍
 
-- 视频 / 播客：支持境内可直接访问的页面与本地音视频上传（单文件 ≤300MB，时长 ≤3 小时）；字幕优先（多语言 VTT / SRT），无字幕时下载音频并使用 faster-whisper 转写；B站链接由专用 `bilibili-extract` 插件处理。
+- 视频 / 播客：支持境内可直接访问的页面与本地音视频上传（单文件 ≤300MB，时长 ≤3 小时）；字幕优先（多语言 VTT / SRT），无字幕时下载音频并使用 faster-whisper 转写。B站链接在「视频 / 播客」与「B站专用」入口均可解析，内置公开 API 获取音视频流与字幕；单个 B站视频最多处理 1 个分 P（`?p=N` 指定）。
 - 书籍 / 电子书：支持 EPUB、文字版 PDF（>1000 页会拒绝）、TXT、Markdown；单文件 ≤50MB；无文字层的扫描版 PDF 不支持 OCR；提供「完整拆解 / 精简笔记」档位并控制字数预算；仅处理用户有权上传的个人文档。
+- 统一笔记引擎：B站、录音、网页 / 公众号、视频 / 播客、电子书、RSS、问答社区均调用同一后台模型（OpenAI 兼容接口，默认 DeepSeek）。任务数据记录 `noteEngine`（`llm` / `extractive`）、`noteModel` 与 `fallbackReason`，前端结果页展示实际引擎与回退原因。
 
 ### AI 笔记模型配置
 
@@ -98,7 +100,7 @@
 - 默认 Base URL：`https://api.deepseek.com`
 - 默认模型：`deepseek-chat`
 - API Key 仅保存在后端数据库，管理接口返回掩码，不会回传明文到前端
-- 支持「测试连接」；未配置或调用失败时自动回退到抽取式笔记，不影响任务完成
+- 支持「测试连接」；未配置、未启用或调用失败时明确标注原因并回退到抽取式笔记，不影响任务完成
 
 ### 暂未实现（预留）
 
@@ -113,7 +115,7 @@
 
 | ID | 名称 | 分类 | 状态 | 说明 |
 |---|---|---|---|---|
-| `bilibili-extract` | B站视频 / 图文信息提取 | 内容提取 | ready | 预检 + 关键帧选择 + 字幕 / 图文 / 笔记 / 长图 |
+| `bilibili-extract` | B站视频 / 图文信息提取 | 内容提取 | ready | 预检 + 关键帧选择 + 字幕 / 图文 / 评论 / 统一模型笔记 / 长图 |
 | `audio-note` | 录音文件转学习笔记 | 内容提取 | ready | 上传录音 → 转写 → 笔记 → 长图 |
 | `web-article` | 网页 / 公众号文章转笔记 | 内容提取 | ready | 网页 / 公众号正文提取 → 笔记 → 长图 |
 | `video-note` | 视频 / 播客转学习笔记 | 内容提取 | ready | 境内平台链接 / 本地上传，字幕优先 / faster-whisper、时间戳证据 |
@@ -141,7 +143,7 @@
 
 | 分类 | 方法与路径 | 说明 |
 |---|---|---|
-| 健康检查 | `GET /api/health` | 返回服务名与版本号（当前 v3.1.1） |
+| 健康检查 | `GET /api/health` | 返回服务名与版本号（当前 v3.2.0） |
 | 认证 | `GET /api/auth/status` | 是否已初始化、是否开放注册、是否需邀请码 |
 | 认证 | `POST /api/auth/register` / `POST /api/auth/login` / `POST /api/auth/logout` | 注册 / 登录 / 退出 |
 | 认证 | `GET /api/auth/me` / `POST /api/auth/change-password` | 当前用户信息 / 修改密码 |
@@ -170,7 +172,7 @@
 
 - 语音转写与视频音频处理使用 CPU，长音视频耗时较长，全局任务串行执行。
 - B站「网页 AI 字幕」依赖浏览器登录态，未登录时环境自检会显示 `warn`；需要时在设置页扫码登录。
-- yt-dlp 对部分平台可能触发风控 / 412，失败时请改用本地上传或对应专用插件。
+- yt-dlp 对部分平台可能触发风控 / 412，失败时请改用本地上传或对应专用插件；B站链接已改用内置公开 API，不依赖 yt-dlp。
 - 社区扫码登录依赖平台官方登录页，若平台弹出验证码 / 短信验证、限制无头浏览器或改版，可能无法自动显示二维码或确认登录态；此时请改用手动粘贴 Cookie。二维码登录状态为内存会话，服务重启后会失效，需要重新获取。
 - 社区平台页面结构与反爬策略可能变化；共享 Cookie 也可能失效，需要管理员更新；失败时请使用「粘贴正文」兜底。
 - 扫描版 PDF 无文字层时不支持 OCR；超过 1000 页的 PDF 会被拒绝。

@@ -13,8 +13,11 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
+import requests
+
+import bili_service as bili
 import content_service as content
 
 ALLOWED_UPLOAD_EXTS = {
@@ -71,9 +74,152 @@ def _base_opts(work_dir: Path | None = None) -> dict[str, Any]:
     return opts
 
 
+def _is_bilibili(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return host == "b23.tv" or host.endswith(".bilibili.com") or host == "bilibili.com"
+
+
+def _bilibili_page_number(url: str) -> int:
+    qs = parse_qs(urlparse(url).query or "")
+    try:
+        val = int((qs.get("p") or ["1"])[0])
+        return val if val >= 1 else 1
+    except Exception:
+        return 1
+
+
+def _bilibili_video_info(url: str) -> dict[str, Any]:
+    """Resolve a Bilibili video through the public Web API (no login required)."""
+    src = bili.normalize_source(url)
+    if src.get("kind") != "video":
+        raise ValueError("B站图文（opus）请使用专用图文入口；当前视频 / 播客入口仅支持视频链接")
+    bvid = src["bvid"]
+    view = bili.bili_api("https://api.bilibili.com/x/web-interface/view", {"bvid": bvid})
+    if view.get("code") != 0 or not view.get("data"):
+        raise ValueError(f"读取 B站视频元数据失败：{view.get('message') or '视频不存在或受风控限制'}")
+    d = view["data"]
+    pages = [p for p in (d.get("pages") or []) if isinstance(p, dict)] or [{"cid": d.get("cid"), "page": 1, "part": d.get("title") or ""}]
+    pno = min(_bilibili_page_number(url), len(pages))
+    page = pages[pno - 1]
+    cid = page.get("cid") or d.get("cid")
+    duration = float(page.get("duration") or d.get("duration") or 0)
+    owner = d.get("owner") or {}
+    stat = d.get("stat") or {}
+    pub = ""
+    if d.get("pubdate"):
+        try:
+            pub = datetime.fromtimestamp(int(d["pubdate"])).strftime("%Y-%m-%d")
+        except Exception:
+            pub = ""
+    title = str(d.get("title") or "B站视频").strip()
+    part_title = str(page.get("part") or "").strip()
+    if len(pages) > 1 and part_title and part_title != title:
+        title = f"{title} · P{pno} {part_title}"
+    return {
+        "bvid": bvid,
+        "aid": int(d.get("aid") or 0),
+        "cid": cid,
+        "page": pno,
+        "parts": len(pages),
+        "title": title,
+        "author": str(owner.get("name") or "").strip(),
+        "owner": owner,
+        "duration": duration,
+        "publishDate": pub,
+        "views": int(stat.get("view") or 0),
+        "likes": int(stat.get("like") or 0),
+        "coins": int(stat.get("coin") or 0),
+        "favs": int(stat.get("favorite") or 0),
+        "desc": str(d.get("desc") or ""),
+        "url": f"https://www.bilibili.com/video/{bvid}/" + (f"?p={pno}" if pno > 1 else ""),
+        "platform": "B站",
+        "extractor": "BiliBili",
+    }
+
+
+def _bilibili_public_subtitles(info: dict[str, Any]) -> list[dict[str, Any]]:
+    """Fetch public CC subtitles if the uploader provided any; AI subtitles need login."""
+    cid = info.get("cid")
+    bvid = info.get("bvid")
+    if not cid or not bvid:
+        return []
+    try:
+        pv = bili.bili_api("https://api.bilibili.com/x/player/v2", {"bvid": bvid, "cid": cid})
+        subs = (((pv.get("data") or {}).get("subtitle") or {}).get("subtitles") or [])
+    except Exception:
+        return []
+    for item in subs:
+        if not isinstance(item, dict):
+            continue
+        surl = str(item.get("subtitle_url") or item.get("subtitle_url_v2") or "").strip()
+        if not surl:
+            continue
+        if surl.startswith("//"):
+            surl = "https:" + surl
+        try:
+            resp = requests.get(surl, headers=bili.bili_headers(f"https://www.bilibili.com/video/{bvid}"), cookies=bili.buvid_cookies(), timeout=20)
+            data = resp.json()
+            body = data.get("body") or []
+            segs: list[dict[str, Any]] = []
+            for row in body:
+                if not isinstance(row, dict):
+                    continue
+                text = re.sub(r"\s+", " ", str(row.get("content") or "")).strip()
+                if not text:
+                    continue
+                start = float(row.get("from") or 0)
+                end = float(row.get("to") or start + 1)
+                if segs and text == segs[-1]["text"]:
+                    segs[-1]["end"] = max(segs[-1]["end"], end)
+                else:
+                    segs.append({"start": round(start, 2), "end": round(end, 2), "text": text})
+            if segs:
+                return segs
+        except Exception:
+            continue
+    return []
+
+
+def _bilibili_preflight(url: str) -> dict[str, Any]:
+    info = _bilibili_video_info(url)
+    subs = _bilibili_public_subtitles(info) if info.get("cid") else []
+    has_sub = bool(subs)
+    duration = float(info.get("duration") or 0)
+    title = info["title"]
+    return {
+        "ok": True,
+        "kind": "link",
+        "platform": "B站",
+        "extractor": "BiliBili",
+        "url": info["url"],
+        "title": title,
+        "shortTitle": title[:40] + ("…" if len(title) > 40 else ""),
+        "author": info["author"],
+        "bvid": info["bvid"],
+        "aid": info["aid"],
+        "cid": info["cid"],
+        "page": info["page"],
+        "parts": info["parts"],
+        "publishDate": info["publishDate"],
+        "views": info["views"],
+        "likes": info["likes"],
+        "coins": info["coins"],
+        "favs": info["favs"],
+        "durationSec": round(duration, 1),
+        "durationText": content.fmt_duration_text(duration) if duration else "",
+        "hasSubtitle": has_sub,
+        "subtitleLangs": ["public-cc"] if has_sub else [],
+        "subtitleSource": "平台公开字幕" if has_sub else "语音转写（faster-whisper）",
+        "recommendation": "检测到公开字幕，将优先使用字幕并保留时间戳" if has_sub else "未检测到公开字幕，将下载音频后使用 faster-whisper 转写",
+        "risk": "low",
+    }
+
+
 def preflight_video(url: str) -> dict[str, Any]:
     content.validate_public_url(url)
     platform = detect_platform(url)
+    if platform == "B站":
+        return _bilibili_preflight(url)
     yt_dlp = _yt_dlp()
     opts = _base_opts()
     opts.update({"skip_download": True, "extract_flat": False})
@@ -84,8 +230,6 @@ def preflight_video(url: str) -> dict[str, Any]:
         msg = str(exc)
         msg = re.sub(r"\x1b\[[0-9;]*m", "", msg)
         msg = re.sub(r"ERROR:\s*", "", msg).strip()
-        if platform == "B站":
-            raise ValueError("B站链接请使用「B站视频 / 图文」专用功能（支持网页 AI 字幕、评论与关键帧）；本功能可处理其他平台链接，或切换到「上传本地音视频」继续") from exc
         raise ValueError(f"{platform} 链接解析失败：{msg[:220]}。可改用「上传本地音视频」继续") from exc
 
     subs = info.get("subtitles") or {}
@@ -203,6 +347,13 @@ def parse_vtt_or_srt(raw: str) -> list[dict[str, Any]]:
 
 
 def _download_subtitles(url: str, work_dir: Path, language: str) -> tuple[list[dict[str, Any]], str, dict[str, Any]]:
+    if _is_bilibili(url):
+        try:
+            binfo = _bilibili_video_info(url)
+            segs = _bilibili_public_subtitles(binfo)
+            return segs, ("bilibili_public_cc" if segs else ""), binfo
+        except Exception:
+            return [], "", {}
     yt_dlp = _yt_dlp()
     work_dir.mkdir(parents=True, exist_ok=True)
     opts = _base_opts(work_dir)
@@ -246,7 +397,112 @@ def _find_media(work_dir: Path) -> Path | None:
     return max(files, key=lambda p: p.stat().st_size)
 
 
-def download_audio_only(url: str, work_dir: Path, log_fn: Callable[[str], None] | None = None, max_bytes: int = MAX_UPLOAD_BYTES) -> Path:
+def _download_bilibili_audio(url: str, work_dir: Path, log_fn: Callable[[str], None] | None = None, max_bytes: int = MAX_UPLOAD_BYTES, check_cancel: Callable[[], None] | None = None) -> Path:
+    """Download the best audio stream of a Bilibili video via the public playurl API."""
+    info = _bilibili_video_info(url)
+    bvid, cid = info["bvid"], info["cid"]
+    if not cid:
+        raise RuntimeError("B站视频缺少 cid，无法获取音频")
+    play = bili.bili_api(
+        "https://api.bilibili.com/x/player/playurl",
+        {"bvid": bvid, "cid": cid, "fnval": 16, "fnver": 0, "fourk": 1, "qn": 64},
+    )
+    if play.get("code") != 0:
+        raise RuntimeError(f"获取 B站音频流失败：{play.get('message') or play.get('code')}")
+    data = play.get("data") or {}
+    audios = [a for a in ((data.get("dash") or {}).get("audio") or []) if isinstance(a, dict) and (a.get("baseUrl") or a.get("base_url"))]
+    audios.sort(key=lambda a: int(a.get("bandwidth") or 0), reverse=True)
+    audio_url = ""
+    if audios:
+        audio_url = str(audios[0].get("baseUrl") or audios[0].get("base_url") or "")
+    elif data.get("durl"):
+        audio_url = str((data["durl"][0] or {}).get("url") or "")
+    if not audio_url:
+        raise RuntimeError("B站接口未返回可用音频流（可能需要登录 Cookie 或视频受限）")
+    if log_fn:
+        log_fn(f"正在下载 B站音频（{bvid} P{info.get('page') or 1} · 时长 {content.fmt_duration_text(info.get('duration') or 0)}）…")
+    work_dir.mkdir(parents=True, exist_ok=True)
+    media = work_dir / "media.m4s"
+    headers = {
+        "User-Agent": bili.UA,
+        "Referer": f"https://www.bilibili.com/video/{bvid}",
+        "Origin": "https://www.bilibili.com",
+    }
+    total = 0
+    chunks = 0
+    with requests.get(audio_url, headers=headers, stream=True, timeout=60) as resp:
+        if resp.status_code >= 400:
+            raise RuntimeError(f"下载 B站音频失败：HTTP {resp.status_code}")
+        with media.open("wb") as fw:
+            for chunk in resp.iter_content(chunk_size=1024 * 512):
+                if not chunk:
+                    continue
+                chunks += 1
+                if check_cancel and chunks % 8 == 0:
+                    check_cancel()
+                total += len(chunk)
+                if total > max_bytes:
+                    fw.close()
+                    media.unlink(missing_ok=True)
+                    raise RuntimeError("音频文件超过大小上限；请上传更小的本地文件或分段处理")
+                fw.write(chunk)
+    if total <= 0 or not media.exists():
+        media.unlink(missing_ok=True)
+        raise RuntimeError("B站音频下载为空，请稍后重试或改用「上传本地音视频」")
+    if log_fn:
+        log_fn(f"B站音频已下载：{media.name} · {total / 1024 / 1024:.1f} MB")
+    return media
+
+
+def fetch_bilibili_comments(url: str, limit: int = 20) -> list[dict[str, Any]]:
+    """Fetch public top comments for a Bilibili video (best effort)."""
+    info = _bilibili_video_info(url)
+    aid = info.get("aid")
+    if not aid:
+        return []
+    try:
+        res = bili.bili_api("https://api.bilibili.com/x/v2/reply/main", {"type": 1, "oid": aid, "mode": 3, "next": 0})
+    except Exception:
+        return []
+    if res.get("code") != 0:
+        return []
+    data = res.get("data") or {}
+    rows: list[dict[str, Any]] = []
+    for key in ("top_replies", "replies"):
+        for r in (data.get(key) or []):
+            if isinstance(r, dict):
+                rows.append(r)
+    if not rows:
+        try:
+            alt = bili.bili_api("https://api.bilibili.com/x/v2/reply", {"type": 1, "oid": aid, "sort": 2, "pn": 1, "ps": max(1, min(limit, 20))})
+            rows = [r for r in (((alt.get("data") or {}).get("replies") or [])) if isinstance(r, dict)]
+        except Exception:
+            rows = []
+    seen: set[int] = set()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        rpid = r.get("rpid")
+        if rpid in seen:
+            continue
+        seen.add(rpid)
+        content_obj = r.get("content") or {}
+        msg = re.sub(r"\s+", " ", str(content_obj.get("message") or "")).strip()
+        if not msg:
+            continue
+        member = r.get("member") or {}
+        out.append({
+            "author": str(member.get("uname") or "匿名用户"),
+            "content": msg,
+            "likes": int(r.get("like") or 0),
+        })
+        if len(out) >= limit:
+            break
+    return out
+
+
+def download_audio_only(url: str, work_dir: Path, log_fn: Callable[[str], None] | None = None, max_bytes: int = MAX_UPLOAD_BYTES, check_cancel: Callable[[], None] | None = None) -> Path:
+    if _is_bilibili(url):
+        return _download_bilibili_audio(url, work_dir, log_fn=log_fn, max_bytes=max_bytes, check_cancel=check_cancel)
     yt_dlp = _yt_dlp()
     work_dir.mkdir(parents=True, exist_ok=True)
     opts = _base_opts(work_dir)
@@ -332,6 +588,7 @@ def write_video_archive(
     source_mode: str = "link",
     language: str = "中文",
     subtitle_source: str = "",
+    comments: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     archive_dir.mkdir(parents=True, exist_ok=True)
     (archive_dir / "subtitles" / "txt").mkdir(parents=True, exist_ok=True)
@@ -347,6 +604,23 @@ def write_video_archive(
     (archive_dir / "subtitles" / "srt" / "p01.srt").write_text("\n".join(srt_lines), encoding="utf-8")
     content._write_json(archive_dir / "transcripts" / "p01.json", {"title": title, "segments": segments})
     blocks = build_video_evidence(segments)
+    comment_rows = [c for c in (comments or []) if isinstance(c, dict) and str(c.get("content") or "").strip()]
+    if comment_rows:
+        (archive_dir / "comments").mkdir(parents=True, exist_ok=True)
+        md_lines = ["# 评论区", ""]
+        for i, c in enumerate(comment_rows, 1):
+            author = str(c.get("author") or "匿名用户").strip()
+            body = re.sub(r"\s+", " ", str(c.get("content") or "")).strip()
+            likes = int(c.get("likes") or 0)
+            md_lines.append(f"- **{author}**（{likes} 赞）：{body}")
+            blocks.append({
+                "evidence_id": f"VID-C{i:03d}",
+                "type": "video_comment",
+                "author": author,
+                "likes": likes,
+                "text": f"评论（{author}，{likes} 赞）：{body}",
+            })
+        (archive_dir / "comments" / "comments.md").write_text("\n".join(md_lines) + "\n", encoding="utf-8")
     content_chars = len(re.sub(r"\s+", "", plain))
     created = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     owner_label = f"{platform} · {author}".strip(" ·")
@@ -391,4 +665,5 @@ def write_video_archive(
         "owner": owner_label,
         "platform": platform,
         "subtitle_source": subtitle_source,
+        "comments": len(comment_rows),
     }

@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
@@ -237,6 +238,8 @@ def preflight_url(raw: str) -> dict[str, Any]:
         }
     # opus / dynamic
     oid = src["opus_id"]
+    if not (SCRIPTS_DIR / "extract_bilibili_opus.py").exists():
+        raise ValueError("B站图文（opus）解析组件未安装：当前仓库内置 B站视频解析；请粘贴视频链接，或安装 bili-note 组件后重试")
     tmp = BASE_DIR / "data" / "tmp" / f"opus_pre_{uuid.uuid4().hex[:8]}"
     tmp.mkdir(parents=True, exist_ok=True)
     try:
@@ -658,13 +661,14 @@ def check_env(force: bool = False) -> dict[str, Any]:
     def add(icon: str, name: str, status: str, detail: str, hint: str):
         items.append({"icon": icon, "name": name, "status": status, "detail": detail, "hint": hint})
 
-    # core scripts
-    required = ["run_bili_note.py", "extract_bilibili.py", "fetch_browser_ai_subtitles.py", "archive_bili_materials.py", "score_bili_note.py"]
-    missing = [f for f in required if not (SCRIPTS_DIR / f).exists()]
+    # built-in pipeline modules (no external bili-note scripts required for video)
+    required_modules = ["content_service.py", "video_service.py", "llm_service.py", "book_service.py", "rss_service.py", "community_service.py"]
+    app_dir = Path(__file__).resolve().parent
+    missing = [f for f in required_modules if not (app_dir / f).exists()]
     if missing:
-        add("⚙️", "核心流程", "fail", f"缺少脚本：{', '.join(missing)}", "bili-note core · Python 3.11")
+        add("⚙️", "核心流程", "fail", f"缺少模块：{', '.join(missing)}", "请检查 server_app 目录")
     else:
-        add("⚙️", "核心流程", "ok", "元数据、字幕、归档、预算与评分脚本就绪。", "bili-note core · Python 3.11 · FastAPI")
+        add("⚙️", "核心流程", "ok", "内置解析管线就绪（视频 / 播客 / 录音 / 文章 / 书籍 / RSS / 社区）＋ 后台模型笔记。", "server_app built-in pipeline")
 
     # ffmpeg
     ffmpeg_bin = shutil.which("ffmpeg") or "/usr/bin/ffmpeg"
@@ -681,7 +685,7 @@ def check_env(force: bool = False) -> dict[str, Any]:
         add("🎬", "ffmpeg", "fail", f"不可用：{exc}", "请安装 ffmpeg / vulkan-loader")
 
     # chrome / CDP
-    chrome_ok = CHROME_BIN.exists()
+    chrome_ok = CHROME_BIN.exists() or bool(shutil.which("chromium") or shutil.which("chromium-browser") or shutil.which("google-chrome") or shutil.which("chrome"))
     cdp_version = ""
     cdp_up = False
     try:
@@ -690,10 +694,12 @@ def check_env(force: bool = False) -> dict[str, Any]:
         cdp_up = True
     except Exception:
         pass
-    if chrome_ok and cdp_up:
-        add("🧭", "无头 Chrome CDP", "ok", f"127.0.0.1:9222 可连接 · {cdp_version}", "独立 profile · 用于网页 AI 字幕与长图渲染")
+    if cdp_up:
+        add("🧭", "无头 Chrome CDP", "ok", f"127.0.0.1:9222 可连接 · {cdp_version}", "独立 profile · 用于长图渲染与网页抓取")
+    elif chrome_ok:
+        add("🧭", "无头 Chrome CDP", "warn", "已安装 Chrome，但 127.0.0.1:9222 未就绪", "请以 --remote-debugging-port=9222 启动无头浏览器")
     else:
-        add("🧭", "无头 Chrome CDP", "fail", "Chrome 或 CDP 未就绪", "重启 workbench-chrome 服务")
+        add("🧭", "无头 Chrome CDP", "fail", "Chrome 或 CDP 未就绪", "安装 Chrome/Chromium 并开启 9222 调试端口")
 
     # bili login
     login = bili_login_status(refresh=force)
@@ -704,7 +710,7 @@ def check_env(force: bool = False) -> dict[str, Any]:
 
     # whisper
     try:
-        proc = subprocess.run([VENV_PY, "-c", "import faster_whisper, av; print('faster-whisper', faster_whisper.__version__)"], capture_output=True, text=True, timeout=20)
+        proc = subprocess.run([sys.executable, "-c", "import faster_whisper, av; print('faster-whisper', faster_whisper.__version__)"], capture_output=True, text=True, timeout=20)
         if proc.returncode == 0:
             cache_root = Path.home() / ".cache" / "faster-whisper"
             model_dir = cache_root / "models--Systran--faster-whisper-small"
@@ -732,7 +738,7 @@ def check_env(force: bool = False) -> dict[str, Any]:
         usage = shutil.disk_usage(str(BASE_DIR))
         free_gb = usage.free / (1024 ** 3)
         total_gb = usage.total / (1024 ** 3)
-        add("💽", "磁盘空间", "ok" if free_gb > 2 else "warn", f"剩余 {free_gb:.1f} GB / 共 {total_gb:.1f} GB", "归档与临时文件保存在 /opt/ai-workbench")
+        add("💽", "磁盘空间", "ok" if free_gb > 2 else "warn", f"剩余 {free_gb:.1f} GB / 共 {total_gb:.1f} GB", "归档与临时文件保存在数据目录")
     except Exception as exc:
         add("💽", "磁盘空间", "warn", f"检测失败：{exc}", "请检查磁盘")
 

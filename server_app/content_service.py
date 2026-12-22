@@ -192,6 +192,8 @@ def transcribe_wav(
     if log_fn:
         log_fn("正在加载 faster-whisper small 模型（CPU int8）…")
     model = WhisperModel("small", device="cpu", compute_type="int8", download_root=os.environ.get("WHISPER_CACHE_DIR", os.path.expanduser("~/.cache/faster-whisper")))
+    if check_cancel:
+        check_cancel()
     lang = (language or "zh").strip()
     lang_map = {
         "中文": "zh", "汉语": "zh", "普通话": "zh", "zh": "zh", "zh-cn": "zh", "zh-hans": "zh",

@@ -2271,13 +2271,15 @@ function setResultTab(t){ S.resultTab = t; render(); }
 function renderNotePanel(res, task){
   if(!res.noteMd) return `<div class="empty-state" style="padding:34px 16px"><div class="emoji">📝</div><h3>本次未生成学习笔记</h3><p>创建任务时未勾选「生成学习型笔记」，可查看原文与归档产物，或重跑任务并勾选笔记。</p></div>`;
   const sc = res.score || {};
-  const engine = task && !isBiliTask(task) ? ((task.noteEngine || task._noteEngine) === 'llm' ? 'DeepSeek AI 整理' : '抽取式笔记') : '';
+  const engRaw = task && (task.noteEngine || task._noteEngine) || '';
+  const engine = engRaw === 'llm' ? ('后台模型整理' + (task?.noteModel ? ' · ' + task.noteModel : '')) : (task && task.isSeed ? '' : '抽取式笔记');
+  const fb = engRaw !== 'llm' && task && task.fallbackReason ? (' · ' + task.fallbackReason) : '';
   return `<div class="score-strip">
     <span class="chip chip-green">验收 ${esc(sc.status||'ok')}</span>
     <span class="chip chip-blue">字数 ${sc.actual_note_chars||0}</span>
     <span class="chip chip-blue">压缩比 ${sc.actual_compression_ratio||'—'}</span>
     <span class="chip chip-blue">证据覆盖 ${sc.evidence_reference_ratio!=null?Math.round(sc.evidence_reference_ratio*100)+'%':'—'}</span>
-    <span class="chip chip-gray">${task && task.isSeed?'已归档示例 · 可直接回查':(engine ? engine + ' · 证据可回查' : '服务器自动整理 · 证据可回查')}</span>
+    <span class="chip chip-gray">${task && task.isSeed?'已归档示例 · 可直接回查':(engine ? esc(engine + fb) + ' · 证据可回查' : '服务器自动整理 · 证据可回查')}</span>
   </div>
   <article class="md-preview">${mdToHtml(res.noteMd)}</article>`;
 }
@@ -2305,8 +2307,8 @@ function renderScorePanel(task, res){
   <table class="score-table">
     ${bili ? `<tr><td>字幕 / 正文密度</td><td>${sc.subtitle_chars_per_minute?sc.subtitle_chars_per_minute+' 字/分钟':'—'}</td></tr>
     <tr><td>画面依赖风险</td><td>${esc(vd.risk||'—')} · ${esc(vd.guidance||'—')}</td></tr>
-    <tr><td>关键帧视觉理解</td><td>${esc(vr.visual_review||task.options.keyframe||'off')}（${esc(vr.reason||'按用户选择执行')}）</td></tr>` : `<tr><td>来源类型</td><td>${esc(sourceTypeLabel(task))}</td></tr>
-    <tr><td>笔记引擎</td><td>${(task.noteEngine||task._noteEngine)==='llm'?'DeepSeek 证据化笔记':'抽取式笔记（大模型未启用或调用失败自动回退）'}</td></tr>`}
+    <tr><td>关键帧视觉理解</td><td>${esc(vr.visual_review||task?.options?.keyframe||'off')}（${esc(vr.reason||'按用户选择执行')}）</td></tr>` : `<tr><td>来源类型</td><td>${esc(sourceTypeLabel(task))}</td></tr>`}
+    <tr><td>笔记引擎</td><td>${(task.noteEngine||task._noteEngine)==='llm'?('后台模型证据化笔记' + (task.noteModel ? '（'+esc(task.noteModel)+'）' : '')):('抽取式笔记' + (task.fallbackReason ? '（'+esc(task.fallbackReason)+'）' : '（大模型未启用或调用失败自动回退）'))}</td></tr>
     <tr><td>归档目录</td><td><code>${esc(res.archivePath||'outputs/')}</code></td></tr>
     <tr><td>产物清单</td><td>学习笔记.md · 图文长图.png · ${esc(sourceArchiveFileLabel(task))} · 证据索引 · note_budget.json · note_score.json</td></tr>
     <tr><td>任务 ID</td><td>${esc(task.id)}</td></tr>

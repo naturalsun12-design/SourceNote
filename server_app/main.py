@@ -68,7 +68,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("workbench")
 
-APP_VERSION = "3.1.1"
+APP_VERSION = "3.2.0"
 
 
 def _clean_url_input(raw: str, empty_msg: str = "请填写链接") -> str:
@@ -965,6 +965,23 @@ def run_real_task(task: dict[str, Any], archive_dir: Path, out_dir: Path, work_d
     source = task["_source"]
     src_url = source["url"]
     kind = source["kind"]
+
+    # B站视频统一走内置的视频/播客管线：公开 API 元数据 → 公开字幕 / B站音频流 → ASR → 证据归档 → 后台模型笔记。
+    # 不再依赖仓库外的 bili-note 脚本，因此干净部署也能直接使用。
+    if kind == "video":
+        form.setdefault("language", "中文")
+        opts["form"] = form
+        task["_pipeline"] = "video-source"
+        task["url"] = src_url
+        add_log(task, "使用内置统一视频解析管线（B站公开 API + 字幕/转写 + 后台模型）")
+        if kf == "on":
+            add_log(task, "关键帧视觉理解为可选增强，当前内置管线按字幕/转写生成证据笔记", "lg-warn")
+        run_video_source_task(task, archive_dir, out_dir, work_dir)
+        return
+
+    if kind == "opus" and not (SCRIPTS_DIR / "extract_bilibili_opus.py").exists():
+        raise RuntimeError("B站图文（opus）解析组件未安装：当前版本内置 B站视频解析；请改用视频链接，或安装 bili-note 组件后重试")
+
     work_dir.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
     archive_dir.mkdir(parents=True, exist_ok=True)
@@ -1220,13 +1237,16 @@ def _run_content_common(
             # Public (non-underscore) fields so the frontend can display the engine used.
             task["noteEngine"] = ninfo.get("engine")
             task["noteModel"] = ninfo.get("model")
+            task["fallbackReason"] = ninfo.get("llm_error") or ("" if ninfo.get("engine") == "llm" else "大模型未配置、未启用或调用失败")
             if ninfo.get("engine") != "llm":
-                add_log(task, f"抽取式笔记已生成：{ninfo.get('actual_chars')} 字 · 证据 {ninfo.get('evidence_count')} 条")
+                add_log(task, f"抽取式笔记已生成：{ninfo.get('actual_chars')} 字 · 证据 {ninfo.get('evidence_count')} 条 · 原因：{task['fallbackReason']}")
         except Exception as exc:
             add_log(task, f"笔记生成异常，保留正文材料：{exc}", "lg-error")
             note_path = out_dir / "学习笔记.md"
             note_path.write_text(f"# {title} · 学习笔记\n\n本次自动笔记失败，以下为正文原文。\n\n{fallback_text}", encoding="utf-8")
             task["_notePath"] = str(note_path)
+            task["noteEngine"] = "error"
+            task["fallbackReason"] = str(exc)[:300]
         set_step(task, "note", "done")
 
         check_cancel(task)
@@ -1496,7 +1516,14 @@ def run_video_source_task(task: dict[str, Any], archive_dir: Path, out_dir: Path
         url = info.get("url") or url
         task["title"] = title[:100]
         task["shortTitle"] = title[:36] + ("…" if len(title) > 36 else "")
-        task["preflight"] = info
+        existing_pre = task.get("preflight") or {}
+        if isinstance(existing_pre, dict) and existing_pre.get("bvid"):
+            merged = {**existing_pre, **info}
+            merged["up"] = existing_pre.get("up") or info.get("author") or ""
+            merged["bvid"] = existing_pre.get("bvid") or info.get("bvid") or ""
+            task["preflight"] = merged
+        else:
+            task["preflight"] = info
         add_log(task, f"链接解析成功：{platform} · 《{title}》" + (f" · 作者 {author}" if author else "") + (f" · 时长 {info.get('durationText')}" if info.get("durationText") else ""))
         set_step(task, "parse", "done")
 
@@ -1521,9 +1548,16 @@ def run_video_source_task(task: dict[str, Any], archive_dir: Path, out_dir: Path
             add_log(task, "未检测到可用平台字幕，进入语音转写兜底")
             check_cancel(task)
             set_step(task, "asr", "running")
-            media = video_service.download_audio_only(url, work_dir, log_fn=status, max_bytes=video_service.MAX_UPLOAD_BYTES)
+            check_cancel(task)
+            media = video_service.download_audio_only(
+                url, work_dir, log_fn=status, max_bytes=video_service.MAX_UPLOAD_BYTES,
+                check_cancel=lambda: check_cancel(task),
+            )
+            check_cancel(task)
             wav_path = work_dir / "audio_16k.wav"
-            duration = duration or video_service.extract_audio_wav(media, wav_path, log_fn=status)
+            wav_duration = video_service.extract_audio_wav(media, wav_path, log_fn=status)
+            check_cancel(task)
+            duration = duration or wav_duration
             add_log(task, "开始 faster-whisper small 语音转写（CPU int8，长音视频可能需要数分钟）…")
             segments, asr_info = content.transcribe_wav(
                 wav_path, language=language,
@@ -1537,15 +1571,34 @@ def run_video_source_task(task: dict[str, Any], archive_dir: Path, out_dir: Path
             set_step(task, "asr", "done")
 
     check_cancel(task)
+    comments: list[dict[str, Any]] = []
+    step_keys = [s.get("key") for s in (task.get("steps") or [])]
+    if "comments" in step_keys:
+        set_step(task, "comments", "running")
+        try:
+            comments = video_service.fetch_bilibili_comments(url, limit=20)
+            if comments:
+                add_log(task, f"已抓取公开评论 {len(comments)} 条，将作为 VID-C 证据一并归档")
+            else:
+                add_log(task, "未获取到公开评论（评论区可能关闭或接口受限），继续生成笔记", "lg-warn")
+        except Exception as exc:
+            add_log(task, f"评论抓取失败（不影响笔记）：{str(exc)[:160]}", "lg-warn")
+        set_step(task, "comments", "done")
+
     set_step(task, "archive", "running")
     info = video_service.write_video_archive(
         archive_dir, title=title, platform=platform, author=author, url=url,
         segments=segments, duration=duration, filename=filename_for_archive,
         source_mode="upload" if upload_mode else "link", language=language, subtitle_source=subtitle_source,
+        comments=comments,
     )
     task["preflight"] = {**(task.get("preflight") or {}), "subtitleSource": subtitle_source, "durationSec": round(float(duration or 0), 1), "durationText": info.get("duration_text") or ""}
-    add_log(task, f"归档完成：{info['chars']} 字正文 · {info['blocks']} 条 VID 证据块 · 预算 {info['budget'].get('recommended_note_chars_min')}–{info['budget'].get('recommended_note_chars_max')} 字")
+    add_log(task, f"归档完成：{info['chars']} 字正文 · {info['blocks']} 条 VID 证据块" + (f"（含评论 {info.get('comments') or 0} 条）" if info.get("comments") else "") + f" · 预算 {info['budget'].get('recommended_note_chars_min')}–{info['budget'].get('recommended_note_chars_max')} 字")
     set_step(task, "archive", "done")
+    if "keyframes" in step_keys:
+        set_step(task, "keyframes", "running")
+        add_log(task, "关键帧视觉理解未启用，已按字幕/转写与评论证据生成笔记", "lg-warn")
+        set_step(task, "keyframes", "done")
 
     fallback = (archive_dir / "content.md").read_text(encoding="utf-8", errors="replace") if (archive_dir / "content.md").exists() else ""
     _run_content_common(
@@ -1555,6 +1608,7 @@ def run_video_source_task(task: dict[str, Any], archive_dir: Path, out_dir: Path
         context={
             "title": title, "owner": info.get("owner"), "url": url, "platform": platform,
             "duration_text": info.get("duration_text"), "word_count": info.get("chars"),
+            "comment_count": info.get("comments") or 0,
         },
         meta_factory=lambda: content.longimage_meta(
             archive_dir, title=title, source=(platform + (f" · {author}" if author else "")), duration_text=info.get("duration_text"), source_url=url,
