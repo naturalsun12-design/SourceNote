@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
 import os
@@ -90,6 +91,75 @@ def bili_api(url: str, params: dict[str, Any] | None = None, timeout: float = 12
     raise RuntimeError(f"B站接口请求失败：{last}")
 
 
+_WBI_TAB = [
+    46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35,
+    27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13,
+    37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4,
+    22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52,
+]
+_wbi_cache: dict[str, Any] = {"ts": 0.0, "mixin": ""}
+
+
+def _wbi_mixin_key(headers: dict[str, str] | None = None, cookies: dict[str, Any] | None = None) -> str:
+    """Fetch and cache Bilibili's WBI mixin key (required to avoid poisoned subtitle responses)."""
+    now = time.time()
+    if _wbi_cache.get("mixin") and now - float(_wbi_cache.get("ts") or 0) < 1800:
+        return str(_wbi_cache["mixin"])
+    req_headers = headers or bili_headers()
+    req_cookies = cookies if cookies is not None else buvid_cookies()
+    r = requests.get(
+        "https://api.bilibili.com/x/web-interface/nav",
+        headers=req_headers,
+        cookies=req_cookies,
+        timeout=10,
+    )
+    data = (r.json().get("data") or {})
+    wbi = data.get("wbi_img") or {}
+    img_key = str(wbi.get("img_url") or "").rsplit("/", 1)[-1].split(".")[0]
+    sub_key = str(wbi.get("sub_url") or "").rsplit("/", 1)[-1].split(".")[0]
+    raw = img_key + sub_key
+    if len(raw) < 64:
+        raise RuntimeError("B站 WBI 签名密钥获取失败")
+    mixin = "".join(raw[i] for i in _WBI_TAB)[:32]
+    _wbi_cache["ts"] = now
+    _wbi_cache["mixin"] = mixin
+    return mixin
+
+
+def bili_wbi_api(
+    url: str,
+    params: dict[str, Any] | None = None,
+    *,
+    headers: dict[str, str] | None = None,
+    cookies: dict[str, Any] | None = None,
+    timeout: float = 12.0,
+) -> dict[str, Any]:
+    """Call a Bilibili WBI endpoint with wts/w_rid signature and retry on 412."""
+    last: Exception | None = None
+    for _ in range(2):
+        try:
+            req_headers = headers or bili_headers()
+            req_cookies = cookies if cookies is not None else buvid_cookies()
+            mixin = _wbi_mixin_key(req_headers, req_cookies)
+            signed = dict(params or {})
+            signed["wts"] = int(time.time())
+            signed = {
+                str(k): "".join(ch for ch in str(v) if ch not in "!'()*")
+                for k, v in sorted(signed.items())
+            }
+            query = urllib.parse.urlencode(signed, quote_via=urllib.parse.quote)
+            signed["w_rid"] = hashlib.md5((query + mixin).encode("utf-8")).hexdigest()
+            r = requests.get(url, params=signed, headers=req_headers, cookies=req_cookies, timeout=timeout)
+            if r.status_code == 412:
+                time.sleep(0.6)
+                continue
+            return r.json()
+        except Exception as exc:
+            last = exc
+            time.sleep(0.4)
+    raise RuntimeError(f"B站 WBI 接口请求失败：{last}")
+
+
 def normalize_source(raw: str) -> dict[str, Any]:
     value = str(raw or "").strip()
     if not value:
@@ -171,7 +241,7 @@ def preflight_url(raw: str) -> dict[str, Any]:
         ai_found = False
         if cid:
             try:
-                pv = bili_api("https://api.bilibili.com/x/player/v2", {"bvid": bvid, "cid": cid})
+                pv = bili_wbi_api("https://api.bilibili.com/x/player/wbi/v2", {"bvid": bvid, "cid": cid})
                 subs = (((pv.get("data") or {}).get("subtitle") or {}).get("subtitles") or [])
                 names = []
                 for s in subs:

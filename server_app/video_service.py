@@ -207,22 +207,18 @@ def _bilibili_public_subtitles(info: dict[str, Any]) -> list[dict[str, Any]]:
     cookies = _bili_request_cookies()
     headers = bili.bili_headers(f"https://www.bilibili.com/video/{bvid}")
     pv: dict[str, Any] = {}
-    for _ in range(2):
-        try:
-            resp = requests.get(
-                "https://api.bilibili.com/x/player/v2",
-                params={"bvid": bvid, "cid": cid},
-                headers=headers,
-                cookies=cookies,
-                timeout=12,
-            )
-            if resp.status_code == 412:
-                time.sleep(0.6)
-                continue
-            pv = resp.json()
-            break
-        except Exception:
-            time.sleep(0.4)
+    try:
+        # Must use the WBI-signed player endpoint. Calling unsigned x/player/v2 can make
+        # Bilibili return unrelated/random AI subtitle tracks for the same bvid+cid.
+        pv = bili.bili_wbi_api(
+            "https://api.bilibili.com/x/player/wbi/v2",
+            {"bvid": bvid, "cid": cid},
+            headers=headers,
+            cookies=cookies,
+            timeout=12,
+        )
+    except Exception:
+        pv = {}
     subs = (((pv.get("data") or {}).get("subtitle") or {}).get("subtitles") or [])
     if not isinstance(subs, list):
         subs = []
